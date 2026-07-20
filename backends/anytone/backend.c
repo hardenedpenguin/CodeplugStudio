@@ -702,6 +702,170 @@ static int at_put_zone(struct cps_session *s, const struct cps_zone *in)
 	return 0;
 }
 
+static int at_list_radio_ids(struct cps_session *s, struct cps_radio_id *out,
+			     size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nradio_ids && (size_t)w < cap; i++) {
+		memset(&out[w], 0, sizeof(out[w]));
+		out[w].number = cp.radio_ids[i].index + 1;
+		snprintf(out[w].name, sizeof(out[w].name), "%s",
+			 cp.radio_ids[i].name);
+		out[w].id = cp.radio_ids[i].number;
+		w++;
+	}
+	at_codeplug_free(&cp);
+	return w;
+}
+
+static int at_put_radio_id(struct cps_session *s, const struct cps_radio_id *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	struct at_radio_id *r = NULL;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_RADIO_IDS)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nradio_ids; i++) {
+		if (cp.radio_ids[i].index == in->number - 1) {
+			r = &cp.radio_ids[i];
+			break;
+		}
+	}
+	if (!r) {
+		struct at_radio_id *nr =
+			realloc(cp.radio_ids, (cp.nradio_ids + 1) * sizeof(*nr));
+		if (!nr) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		cp.radio_ids = nr;
+		r = &cp.radio_ids[cp.nradio_ids++];
+		memset(r, 0, sizeof(*r));
+		r->index = in->number - 1;
+	}
+	snprintf(r->name, sizeof(r->name), "%s", in->name);
+	r->number = in->id;
+	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	at_codeplug_free(&cp);
+	return 0;
+}
+
+static void at_scan_to_cps(const struct at_scan_list *sl, struct cps_scan_list *out)
+{
+	int n;
+
+	memset(out, 0, sizeof(*out));
+	out->number = sl->index + 1;
+	snprintf(out->name, sizeof(out->name), "%s", sl->name);
+	n = sl->nmembers;
+	if (n > CPS_MAX_SCAN_MEMBERS)
+		n = CPS_MAX_SCAN_MEMBERS;
+	if (n > AT_SCAN_MEMBERS)
+		n = AT_SCAN_MEMBERS;
+	out->nmembers = n;
+	for (int j = 0; j < n; j++)
+		out->members[j] = sl->members[j] + 1;
+}
+
+static int at_list_scan_lists(struct cps_session *s, struct cps_scan_list *out,
+			      size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nscan_lists && (size_t)w < cap; i++) {
+		at_scan_to_cps(&cp.scan_lists[i], &out[w]);
+		w++;
+	}
+	at_codeplug_free(&cp);
+	return w;
+}
+
+static int at_put_scan_list(struct cps_session *s, const struct cps_scan_list *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	struct at_scan_list *sl = NULL;
+	int n;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_SCANLISTS)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nscan_lists; i++) {
+		if (cp.scan_lists[i].index == in->number - 1) {
+			sl = &cp.scan_lists[i];
+			break;
+		}
+	}
+	if (!sl) {
+		struct at_scan_list *ns =
+			realloc(cp.scan_lists, (cp.nscan_lists + 1) * sizeof(*ns));
+		if (!ns) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		cp.scan_lists = ns;
+		sl = &cp.scan_lists[cp.nscan_lists++];
+		memset(sl, 0, sizeof(*sl));
+		sl->index = in->number - 1;
+	}
+	snprintf(sl->name, sizeof(sl->name), "%s", in->name);
+	n = in->nmembers;
+	if (n < 0)
+		n = 0;
+	if (n > AT_SCAN_MEMBERS)
+		n = AT_SCAN_MEMBERS;
+	if (n > CPS_MAX_SCAN_MEMBERS)
+		n = CPS_MAX_SCAN_MEMBERS;
+	sl->nmembers = 0;
+	memset(sl->members, 0, sizeof(sl->members));
+	for (int j = 0; j < n; j++) {
+		int ch = in->members[j];
+		if (ch < 1)
+			continue;
+		sl->members[sl->nmembers++] = ch - 1;
+	}
+	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	at_codeplug_free(&cp);
+	return 0;
+}
+
 const struct cps_backend cps_backend_anytone = {
 	.id = "anytone",
 	.display_name = "Anytone D878UV / D878UV II / D578UV",
@@ -726,4 +890,8 @@ const struct cps_backend cps_backend_anytone = {
 	.list_zones = at_list_zones,
 	.get_zone = at_get_zone,
 	.put_zone = at_put_zone,
+	.list_radio_ids = at_list_radio_ids,
+	.put_radio_id = at_put_radio_id,
+	.list_scan_lists = at_list_scan_lists,
+	.put_scan_list = at_put_scan_list,
 };

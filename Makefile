@@ -24,7 +24,7 @@ ANYTONE_SRCS = backends/anytone/backend.c \
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/channels.c ui/gtk/settings.c ui/gtk/bands.c \
-	ui/gtk/contacts.c ui/gtk/zones.c
+	ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c ui/gtk/scan_lists.c
 
 ADW_CFLAGS := $(shell pkg-config --cflags libadwaita-1 2>/dev/null)
 ADW_LIBS   := $(shell pkg-config --libs libadwaita-1 2>/dev/null)

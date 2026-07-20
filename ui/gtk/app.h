@@ -22,6 +22,8 @@ struct AppState {
 	GtkWidget *bands_host;
 	GtkWidget *contacts_host;
 	GtkWidget *zones_host;
+	GtkWidget *radio_ids_host;
+	GtkWidget *scan_lists_host;
 
 	struct cps_session *session;
 	char *path;
@@ -48,6 +50,12 @@ void cps_gtk_contacts_reload(AppState *st);
 
 void cps_gtk_zones_build(AppState *st);
 void cps_gtk_zones_reload(AppState *st);
+
+void cps_gtk_radio_ids_build(AppState *st);
+void cps_gtk_radio_ids_reload(AppState *st);
+
+void cps_gtk_scan_lists_build(AppState *st);
+void cps_gtk_scan_lists_reload(AppState *st);
 
 static inline int cps_gtk_is_anytone(AppState *st)
 {

@@ -86,6 +86,12 @@ struct cps_contact {
 	int type; /* 0 private, 1 group, 2 all */
 };
 
+struct cps_radio_id {
+	int number; /* 1-based slot */
+	char name[32];
+	uint32_t id; /* DMR radio ID */
+};
+
 #define CPS_MAX_ZONE_CHANNELS 250
 
 struct cps_zone {
@@ -94,6 +100,16 @@ struct cps_zone {
 	int nchannels;
 	/* 1-based channel numbers (membership); valid for get/put and list. */
 	int channels[CPS_MAX_ZONE_CHANNELS];
+};
+
+#define CPS_MAX_SCAN_MEMBERS 50
+
+struct cps_scan_list {
+	int number; /* 1-based */
+	char name[32];
+	int nmembers;
+	/* 1-based channel numbers */
+	int members[CPS_MAX_SCAN_MEMBERS];
 };
 
 struct cps_session {
@@ -138,6 +154,12 @@ struct cps_backend {
 	int (*list_zones)(struct cps_session *s, struct cps_zone *out, size_t cap);
 	int (*get_zone)(struct cps_session *s, int number, struct cps_zone *out);
 	int (*put_zone)(struct cps_session *s, const struct cps_zone *in);
+	int (*list_radio_ids)(struct cps_session *s, struct cps_radio_id *out,
+			       size_t cap);
+	int (*put_radio_id)(struct cps_session *s, const struct cps_radio_id *in);
+	int (*list_scan_lists)(struct cps_session *s, struct cps_scan_list *out,
+				size_t cap);
+	int (*put_scan_list)(struct cps_session *s, const struct cps_scan_list *in);
 };
 
 /* NULL-terminated list of registered backends. */
