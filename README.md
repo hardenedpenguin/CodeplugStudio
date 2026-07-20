@@ -47,14 +47,19 @@ third_party/      Vendored dependencies
 
 See [docs/architecture.md](docs/architecture.md).
 
-## Build (planned)
+## Build
 
 ```bash
-# Once the GTK shell and backends land:
-meson setup build && meson compile -C build
-# or make, TBD
-./build/codeplug-studio
+cd /home/repos/CodeplugStudio
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+make
+./codeplug-studio backends
+./codeplug-studio detect
+./codeplug-studio ui
 ```
+
+Needs `libgtk-4-dev` and `libadwaita-1-dev` for the desktop UI. Without them,
+the CLI still builds; `ui` reports that GTK was not linked.
 
 ## License
 

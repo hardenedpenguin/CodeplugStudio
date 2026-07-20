@@ -1,6 +1,4 @@
-/* Shared Codeplug Studio types — backend plugin sketch.
- * Implementation lands with the first GTK shell milestone.
- */
+/* Shared Codeplug Studio types — backend plugin interface. */
 #ifndef CPS_BACKEND_H
 #define CPS_BACKEND_H
 
@@ -13,15 +11,15 @@ extern "C" {
 
 enum cps_capability {
 	CPS_CAP_CHANNELS_ANALOG = 1u << 0,
-	CPS_CAP_CHANNELS_DMR    = 1u << 1,
-	CPS_CAP_CONTACTS        = 1u << 2,
-	CPS_CAP_ZONES           = 1u << 3,
-	CPS_CAP_SCAN_LISTS      = 1u << 4,
-	CPS_CAP_RADIO_IDS       = 1u << 5,
-	CPS_CAP_APRS            = 1u << 6,
-	CPS_CAP_BAND_PLANS      = 1u << 7,
-	CPS_CAP_POWER_TABLES    = 1u << 8,
-	CPS_CAP_SETTINGS        = 1u << 9,
+	CPS_CAP_CHANNELS_DMR = 1u << 1,
+	CPS_CAP_CONTACTS = 1u << 2,
+	CPS_CAP_ZONES = 1u << 3,
+	CPS_CAP_SCAN_LISTS = 1u << 4,
+	CPS_CAP_RADIO_IDS = 1u << 5,
+	CPS_CAP_APRS = 1u << 6,
+	CPS_CAP_BAND_PLANS = 1u << 7,
+	CPS_CAP_POWER_TABLES = 1u << 8,
+	CPS_CAP_SETTINGS = 1u << 9,
 };
 
 struct cps_identity {
@@ -31,10 +29,14 @@ struct cps_identity {
 	char backend_id[32];
 };
 
-struct cps_session;
+struct cps_session {
+	const struct cps_backend *backend;
+	int fd;
+	void *priv;
+};
 
 typedef void (*cps_progress_fn)(unsigned long done, unsigned long total,
-                                const char *msg, void *ud);
+				const char *msg, void *ud);
 
 struct cps_backend {
 	const char *id;
@@ -52,7 +54,12 @@ struct cps_backend {
 	int (*write_allowed)(struct cps_session *s, char *err, size_t err_sz);
 };
 
-const struct cps_backend **cps_backends(void);
+/* NULL-terminated list of registered backends. */
+const struct cps_backend *const *cps_backends(void);
+const struct cps_backend *cps_backend_find(const char *id);
+
+/* Auto-pick first backend whose probe succeeds. */
+const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_sz);
 
 #ifdef __cplusplus
 }

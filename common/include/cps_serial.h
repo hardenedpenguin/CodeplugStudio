@@ -1,0 +1,26 @@
+#ifndef CPS_SERIAL_H
+#define CPS_SERIAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define CPS_SERIAL_DEFAULT_MS 2000
+
+struct cps_usb_id {
+	uint16_t vid;
+	uint16_t pid;
+};
+
+/* Open raw 8N1 serial; baud 0 keeps port default (typical for USB ACM). */
+int cps_serial_open(const char *path, int baud);
+void cps_serial_close(int fd);
+int cps_serial_write_all(int fd, const void *buf, size_t len);
+int cps_serial_read_exact(int fd, void *buf, size_t len, int timeout_ms);
+void cps_serial_flush(int fd);
+
+/* Scan /dev for ttyACM/ttyUSB matching ids (NULL ids = any candidate).
+ * Paths are malloc'd; returns count written into out[]. */
+int cps_serial_detect(char **out, int out_cap,
+		      const struct cps_usb_id *ids, size_t nid);
+
+#endif /* CPS_SERIAL_H */
