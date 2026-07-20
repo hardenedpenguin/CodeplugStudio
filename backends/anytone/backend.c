@@ -241,6 +241,8 @@ static int do_dump(int fd, void *ctx)
 	at_drop_schema(c->priv);
 	return 0;
 }
+
+static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct at_priv *priv = at_priv(s);
 	struct at_dump_ctx ctx;
