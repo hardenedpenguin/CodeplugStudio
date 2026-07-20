@@ -45,7 +45,8 @@ third_party/      Vendored dependencies
 - **Write safety** is per-backend (e.g. nicFW power-table guard, Anytone CPS map
   checks).
 
-See [docs/architecture.md](docs/architecture.md).
+See [docs/architecture.md](docs/architecture.md) for design layers.
+See [docs/STATUS.md](docs/STATUS.md) for **what’s done and what’s next** (keep that file updated).
 
 ## Build
 
