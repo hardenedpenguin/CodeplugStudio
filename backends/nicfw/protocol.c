@@ -86,8 +86,22 @@ int nf_eeprom_read_all(int fd, uint8_t *eeprom, size_t size, nf_progress_fn cb, 
 	if (size != NF_EEPROM_NUM_BLOCKS * NF_EEPROM_BLOCK_SIZE)
 		return -1;
 
-	if (nf_radio_disable(fd) != 0)
-		return -1;
+	/* Recover from a prior interrupted session that left the radio disabled. */
+	cps_serial_flush(fd);
+	if (nf_ping(fd) != 0) {
+		(void)nf_radio_enable(fd);
+		cps_serial_flush(fd);
+		if (nf_ping(fd) != 0)
+			return -1;
+	}
+
+	if (nf_radio_disable(fd) != 0) {
+		/* Already in programming mode? Try one enable/ping/disable cycle. */
+		(void)nf_radio_enable(fd);
+		cps_serial_flush(fd);
+		if (nf_ping(fd) != 0 || nf_radio_disable(fd) != 0)
+			return -1;
+	}
 
 	for (unsigned b = 0; b < NF_EEPROM_NUM_BLOCKS; b++) {
 		if (nf_eeprom_read_block(fd, (uint8_t)b, eeprom + b * NF_EEPROM_BLOCK_SIZE) != 0) {

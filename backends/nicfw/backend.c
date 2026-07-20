@@ -225,8 +225,13 @@ static int nf_identify(struct cps_session *s, struct cps_identity *id)
 		return -1;
 
 	if (s->fd >= 0) {
-		if (nf_ping(s->fd) != 0)
-			return -1;
+		cps_serial_flush(s->fd);
+		if (nf_ping(s->fd) != 0) {
+			(void)nf_radio_enable(s->fd);
+			cps_serial_flush(s->fd);
+			if (nf_ping(s->fd) != 0)
+				return -1;
+		}
 	}
 
 	nf_fill_identity(priv, id);

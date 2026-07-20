@@ -30,10 +30,22 @@ const struct cps_backend *cps_backend_find(const char *id)
 const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_sz)
 {
 	for (const struct cps_backend *const *p = g_backends; *p; p++) {
-		if (!(*p)->probe)
+		struct cps_session *s = NULL;
+		struct cps_identity id;
+
+		if (!(*p)->probe || !(*p)->open || !(*p)->close)
 			continue;
-		if ((*p)->probe(dev_out, dev_out_sz) == 0)
+		if ((*p)->probe(dev_out, dev_out_sz) != 0)
+			continue;
+		/* USB ID match alone is not enough when multiple cables are present —
+		 * confirm the radio answers identify/ping before claiming it. */
+		if ((*p)->open(&s, dev_out) != 0)
+			continue;
+		if ((*p)->identify && (*p)->identify(s, &id) == 0) {
+			(*p)->close(s);
 			return *p;
+		}
+		(*p)->close(s);
 	}
 	return NULL;
 }

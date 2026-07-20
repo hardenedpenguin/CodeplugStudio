@@ -93,12 +93,12 @@ static void progress_ui(unsigned long done, unsigned long total, const char *msg
 {
 	ProgressCtx *ctx = ud;
 	double frac = total ? (double)done / (double)total : 0;
+	/* Do not pump the GTK main loop here — that re-enters event handlers while
+	 * the serial port is mid-transfer and can break nicFW / AnyTone reads. */
 	gtk_progress_bar_set_fraction(ctx->bar, frac);
 	if (msg)
 		gtk_progress_bar_set_text(ctx->bar, msg);
 	gtk_widget_set_visible(ctx->st->progress_box, TRUE);
-	while (g_main_context_pending(NULL))
-		g_main_context_iteration(NULL, FALSE);
 }
 
 static void progress_begin(AppState *st, ProgressCtx *ctx, const char *label)
@@ -314,7 +314,7 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 {
 	AppState *st = data;
 	char dev[128];
-	const struct cps_backend *b;
+	const struct cps_backend *b = NULL;
 	struct cps_session *s = NULL;
 	ProgressCtx pctx;
 	(void)a;
@@ -323,7 +323,13 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	if (!confirm_discard(st))
 		return;
 
-	b = cps_backend_autodetect(dev, sizeof(dev));
+	/* Prefer the backend of the open codeplug (e.g. .h3cp → nicfw) when its
+	 * cable is present, so a second AnyTone adapter does not steal Read. */
+	if (st->session && st->session->backend && st->session->backend->probe &&
+	    st->session->backend->probe(dev, sizeof(dev)) == 0)
+		b = st->session->backend;
+	if (!b)
+		b = cps_backend_autodetect(dev, sizeof(dev));
 	if (!b) {
 		cps_gtk_toast(st, "No supported radio detected");
 		return;
@@ -342,7 +348,7 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	cps_gtk_set_status(st, "Reading from %s on %s…", b->id, dev);
 	if (b->read_all(s, progress_ui, &pctx) != 0) {
 		progress_end(st);
-		cps_gtk_toast(st, "Read failed");
+		cps_gtk_toast(st, "Read failed — check cable, radio power, and port");
 		session_close(st);
 		cps_gtk_refresh_all(st);
 		return;
