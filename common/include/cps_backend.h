@@ -20,6 +20,7 @@ enum cps_capability {
 	CPS_CAP_BAND_PLANS = 1u << 7,
 	CPS_CAP_POWER_TABLES = 1u << 8,
 	CPS_CAP_SETTINGS = 1u << 9,
+	CPS_CAP_RX_GROUPS = 1u << 10,
 };
 
 struct cps_identity {
@@ -42,6 +43,11 @@ struct cps_channel {
 	int bandwidth; /* backend-defined; nicFW: 0 wide 1 narrow */
 	char groups[8];
 	int empty;
+	/* AnyTone DMR refs: 1-based slot numbers; 0 = none */
+	int contact;
+	int radio_id;
+	int scan_list;
+	int rx_group;
 };
 
 /* Subset of radio settings shared by capability pages (nicFW first). */
@@ -112,6 +118,16 @@ struct cps_scan_list {
 	int members[CPS_MAX_SCAN_MEMBERS];
 };
 
+#define CPS_MAX_RXG_MEMBERS 64
+
+struct cps_rx_group {
+	int number; /* 1-based */
+	char name[32];
+	int nmembers;
+	/* 1-based contact numbers */
+	int members[CPS_MAX_RXG_MEMBERS];
+};
+
 struct cps_session {
 	const struct cps_backend *backend;
 	int fd;
@@ -160,6 +176,9 @@ struct cps_backend {
 	int (*list_scan_lists)(struct cps_session *s, struct cps_scan_list *out,
 				size_t cap);
 	int (*put_scan_list)(struct cps_session *s, const struct cps_scan_list *in);
+	int (*list_rx_groups)(struct cps_session *s, struct cps_rx_group *out,
+			       size_t cap);
+	int (*put_rx_group)(struct cps_session *s, const struct cps_rx_group *in);
 };
 
 /* NULL-terminated list of registered backends. */

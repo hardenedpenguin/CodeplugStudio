@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.1` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | AnyTone Radio IDs + Scan lists GTK editors |
+| Last milestone | RX groups + channel DMR reference pickers |
 
 ## Done
 
@@ -29,18 +29,20 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Zone membership editor** — `get_zone` / `put_zone` + GTK dual-list Add/Remove
 - [x] **Radio IDs editor** — list/add/edit DMR radio IDs (AnyTone)
 - [x] **Scan lists editor** — dual-list channel membership (AnyTone)
+- [x] **RX groups editor** — dual-list contact membership (AnyTone)
+- [x] **Channel DMR pickers** — TX contact, Radio ID, Scan list, RX group
 
 ## Next (in order)
 
-1. [ ] RX groups / channel pickers for radio-id & scan-list indices
-2. [ ] APRS/GPS/roaming via schema optional settings (or archive old repos if parity is “good enough”)
+1. [ ] APRS/GPS/roaming via schema optional settings (or archive old repos if parity is “good enough”)
+2. [ ] Channel color code / timeslot / RX-only fields in GTK
 
 ## Explicitly not done
 
 - Full DMR optional-settings UI (APRS/GPS/roaming/…) in GTK — schema-backed, not structured yet
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Runtime loading of AnyTone schema JSON in the GTK shell
-- RX groups editor; channel dialog pickers for radio ID / scan list / RX group
+- Channel color code / timeslot / RX-only / admit editing (preserved on save)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 
 ## How to verify right now
@@ -50,7 +52,7 @@ cd /home/repos/CodeplugStudio
 make
 ./codeplug-studio ui
 # Open .h3cp → Channels / Settings / Band plans
-# Open .atcp → Channels / Contacts / Zones / Radio IDs / Scan lists
+# Open .atcp → Channels (DMR refs) / Contacts / Zones / Radio IDs / Scan / RX groups
 ```
 
 ## Session handoff

@@ -53,6 +53,14 @@ typedef struct {
 	GtkEntry *groups;
 	GtkDropDown *mod;
 	GtkDropDown *bw;
+	GtkDropDown *contact;
+	GtkDropDown *radio_id;
+	GtkDropDown *scan_list;
+	GtkDropDown *rx_group;
+	int *contact_nums;
+	int *radio_id_nums;
+	int *scan_list_nums;
+	int *rx_group_nums;
 	int is_anytone;
 } EditCtx;
 
@@ -119,6 +127,25 @@ static void on_edit_save(GtkButton *btn, gpointer data)
 	ch.modulation = (int)gtk_drop_down_get_selected(ctx->mod);
 	ch.bandwidth = (int)gtk_drop_down_get_selected(ctx->bw);
 	ch.empty = 0;
+	if (ctx->is_anytone) {
+		guint i;
+		if (ctx->contact && ctx->contact_nums) {
+			i = gtk_drop_down_get_selected(ctx->contact);
+			ch.contact = ctx->contact_nums[i];
+		}
+		if (ctx->radio_id && ctx->radio_id_nums) {
+			i = gtk_drop_down_get_selected(ctx->radio_id);
+			ch.radio_id = ctx->radio_id_nums[i];
+		}
+		if (ctx->scan_list && ctx->scan_list_nums) {
+			i = gtk_drop_down_get_selected(ctx->scan_list);
+			ch.scan_list = ctx->scan_list_nums[i];
+		}
+		if (ctx->rx_group && ctx->rx_group_nums) {
+			i = gtk_drop_down_get_selected(ctx->rx_group);
+			ch.rx_group = ctx->rx_group_nums[i];
+		}
+	}
 
 	if (b->put_channel(st->session, &ch) != 0) {
 		cps_gtk_toast(st, "Failed to save channel");
@@ -132,8 +159,33 @@ static void on_edit_save(GtkButton *btn, gpointer data)
 
 static void free_edit_ctx(gpointer data, GObject *obj)
 {
+	EditCtx *ctx = data;
 	(void)obj;
-	g_free(data);
+	g_free(ctx->contact_nums);
+	g_free(ctx->radio_id_nums);
+	g_free(ctx->scan_list_nums);
+	g_free(ctx->rx_group_nums);
+	g_free(ctx);
+}
+
+/* Build a "(none)" + labeled ref dropdown; nums[i] is 1-based slot (0=none). */
+static GtkDropDown *make_ref_dropdown(char **labels, int *nums, int n, int selected,
+				      int **out_nums)
+{
+	GtkStringList *model = gtk_string_list_new(NULL);
+	GtkDropDown *dd;
+	guint sel = 0;
+
+	*out_nums = g_new(int, (gsize)n);
+	for (int i = 0; i < n; i++) {
+		gtk_string_list_append(model, labels[i]);
+		(*out_nums)[i] = nums[i];
+		if (nums[i] == selected)
+			sel = (guint)i;
+	}
+	dd = GTK_DROP_DOWN(gtk_drop_down_new(G_LIST_MODEL(model), NULL));
+	gtk_drop_down_set_selected(dd, sel);
+	return dd;
 }
 
 static void open_edit_dialog(AppState *st, const struct cps_channel *ch, int is_new)
@@ -230,6 +282,113 @@ static void open_edit_dialog(AppState *st, const struct cps_channel *ch, int is_
 		(const char *[]){ "Wide", "Narrow", NULL }));
 	gtk_drop_down_set_selected(ctx->bw, ch->bandwidth ? 1 : 0);
 	ADD_ROW("Bandwidth", GTK_WIDGET(ctx->bw));
+
+	if (anytone) {
+		const struct cps_backend *b = st->session->backend;
+		char **labels;
+		int *nums;
+		int n, cap, i;
+
+		if (b->list_contacts) {
+			struct cps_contact *list = g_new0(struct cps_contact, 1024);
+			n = b->list_contacts(st->session, list, 1024);
+			if (n < 0)
+				n = 0;
+			cap = n + 1;
+			labels = g_new0(char *, (gsize)cap);
+			nums = g_new0(int, (gsize)cap);
+			labels[0] = g_strdup("(none)");
+			nums[0] = 0;
+			for (i = 0; i < n; i++) {
+				labels[i + 1] = g_strdup_printf("#%04d %s", list[i].number,
+								list[i].name);
+				nums[i + 1] = list[i].number;
+			}
+			ctx->contact = make_ref_dropdown(labels, nums, cap, ch->contact,
+							 &ctx->contact_nums);
+			ADD_ROW("TX contact", GTK_WIDGET(ctx->contact));
+			for (i = 0; i < cap; i++)
+				g_free(labels[i]);
+			g_free(labels);
+			g_free(nums);
+			g_free(list);
+		}
+
+		if (b->list_radio_ids) {
+			struct cps_radio_id *list = g_new0(struct cps_radio_id, 256);
+			n = b->list_radio_ids(st->session, list, 256);
+			if (n < 0)
+				n = 0;
+			cap = n + 1;
+			labels = g_new0(char *, (gsize)cap);
+			nums = g_new0(int, (gsize)cap);
+			labels[0] = g_strdup("(none)");
+			nums[0] = 0;
+			for (i = 0; i < n; i++) {
+				labels[i + 1] = g_strdup_printf("#%03d %s (%u)", list[i].number,
+								list[i].name, list[i].id);
+				nums[i + 1] = list[i].number;
+			}
+			ctx->radio_id = make_ref_dropdown(labels, nums, cap, ch->radio_id,
+							  &ctx->radio_id_nums);
+			ADD_ROW("Radio ID", GTK_WIDGET(ctx->radio_id));
+			for (i = 0; i < cap; i++)
+				g_free(labels[i]);
+			g_free(labels);
+			g_free(nums);
+			g_free(list);
+		}
+
+		if (b->list_scan_lists) {
+			struct cps_scan_list *list = g_new0(struct cps_scan_list, 256);
+			n = b->list_scan_lists(st->session, list, 256);
+			if (n < 0)
+				n = 0;
+			cap = n + 1;
+			labels = g_new0(char *, (gsize)cap);
+			nums = g_new0(int, (gsize)cap);
+			labels[0] = g_strdup("(none)");
+			nums[0] = 0;
+			for (i = 0; i < n; i++) {
+				labels[i + 1] = g_strdup_printf("#%03d %s", list[i].number,
+								list[i].name);
+				nums[i + 1] = list[i].number;
+			}
+			ctx->scan_list = make_ref_dropdown(labels, nums, cap, ch->scan_list,
+							   &ctx->scan_list_nums);
+			ADD_ROW("Scan list", GTK_WIDGET(ctx->scan_list));
+			for (i = 0; i < cap; i++)
+				g_free(labels[i]);
+			g_free(labels);
+			g_free(nums);
+			g_free(list);
+		}
+
+		if (b->list_rx_groups) {
+			struct cps_rx_group *list = g_new0(struct cps_rx_group, 256);
+			n = b->list_rx_groups(st->session, list, 256);
+			if (n < 0)
+				n = 0;
+			cap = n + 1;
+			labels = g_new0(char *, (gsize)cap);
+			nums = g_new0(int, (gsize)cap);
+			labels[0] = g_strdup("(none)");
+			nums[0] = 0;
+			for (i = 0; i < n; i++) {
+				labels[i + 1] = g_strdup_printf("#%03d %s", list[i].number,
+								list[i].name);
+				nums[i + 1] = list[i].number;
+			}
+			ctx->rx_group = make_ref_dropdown(labels, nums, cap, ch->rx_group,
+							  &ctx->rx_group_nums);
+			ADD_ROW("RX group", GTK_WIDGET(ctx->rx_group));
+			for (i = 0; i < cap; i++)
+				g_free(labels[i]);
+			g_free(labels);
+			g_free(nums);
+			g_free(list);
+		}
+	}
 #undef ADD_ROW
 
 	GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);

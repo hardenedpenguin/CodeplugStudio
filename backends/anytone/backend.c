@@ -432,6 +432,10 @@ static void at_ch_to_cps(const struct at_channel *in, struct cps_channel *out)
 	out->modulation = in->mode;
 	out->bandwidth = in->bandwidth_wide ? 0 : 1;
 	out->empty = 0;
+	out->contact = in->contact_index >= 0 ? in->contact_index + 1 : 0;
+	out->radio_id = in->radio_id_index >= 0 ? in->radio_id_index + 1 : 0;
+	out->scan_list = in->scan_list_index >= 0 ? in->scan_list_index + 1 : 0;
+	out->rx_group = in->rx_group_index >= 0 ? in->rx_group_index + 1 : 0;
 }
 
 static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
@@ -447,10 +451,10 @@ static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
 	out->mode = (uint8_t)(in->modulation < 0 ? 0 : (in->modulation > 3 ? 3 : in->modulation));
 	out->bandwidth_wide = in->bandwidth ? 0 : 1;
 	out->timeslot = 1;
-	out->contact_index = -1;
-	out->radio_id_index = -1;
-	out->scan_list_index = -1;
-	out->rx_group_index = -1;
+	out->contact_index = in->contact > 0 ? in->contact - 1 : -1;
+	out->radio_id_index = in->radio_id > 0 ? in->radio_id - 1 : -1;
+	out->scan_list_index = in->scan_list > 0 ? in->scan_list - 1 : -1;
+	out->rx_group_index = in->rx_group > 0 ? in->rx_group - 1 : -1;
 }
 
 static int at_list_channels(struct cps_session *s, struct cps_channel *out, size_t cap)
@@ -505,10 +509,6 @@ static int at_put_channel(struct cps_session *s, const struct cps_channel *in)
 	at_ch_from_cps(in, &ch);
 	rc = at_channel_from_image(&priv->image, ch.index, &cur);
 	if (rc == 0) {
-		ch.contact_index = cur.contact_index;
-		ch.radio_id_index = cur.radio_id_index;
-		ch.scan_list_index = cur.scan_list_index;
-		ch.rx_group_index = cur.rx_group_index;
 		ch.color_code = cur.color_code;
 		ch.timeslot = cur.timeslot ? cur.timeslot : 1;
 		ch.rx_only = cur.rx_only;
@@ -866,12 +866,108 @@ static int at_put_scan_list(struct cps_session *s, const struct cps_scan_list *i
 	return 0;
 }
 
+static void at_rxg_to_cps(const struct at_rx_group *g, struct cps_rx_group *out)
+{
+	int n;
+
+	memset(out, 0, sizeof(*out));
+	out->number = g->index + 1;
+	snprintf(out->name, sizeof(out->name), "%s", g->name);
+	n = g->nmembers;
+	if (n > CPS_MAX_RXG_MEMBERS)
+		n = CPS_MAX_RXG_MEMBERS;
+	if (n > AT_RXG_MEMBERS)
+		n = AT_RXG_MEMBERS;
+	out->nmembers = n;
+	for (int j = 0; j < n; j++)
+		out->members[j] = g->members[j] + 1;
+}
+
+static int at_list_rx_groups(struct cps_session *s, struct cps_rx_group *out,
+			     size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nrx_groups && (size_t)w < cap; i++) {
+		at_rxg_to_cps(&cp.rx_groups[i], &out[w]);
+		w++;
+	}
+	at_codeplug_free(&cp);
+	return w;
+}
+
+static int at_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	struct at_rx_group *g = NULL;
+	int n;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_RXGROUPS)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nrx_groups; i++) {
+		if (cp.rx_groups[i].index == in->number - 1) {
+			g = &cp.rx_groups[i];
+			break;
+		}
+	}
+	if (!g) {
+		struct at_rx_group *ng =
+			realloc(cp.rx_groups, (cp.nrx_groups + 1) * sizeof(*ng));
+		if (!ng) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		cp.rx_groups = ng;
+		g = &cp.rx_groups[cp.nrx_groups++];
+		memset(g, 0, sizeof(*g));
+		g->index = in->number - 1;
+	}
+	snprintf(g->name, sizeof(g->name), "%s", in->name);
+	n = in->nmembers;
+	if (n < 0)
+		n = 0;
+	if (n > AT_RXG_MEMBERS)
+		n = AT_RXG_MEMBERS;
+	if (n > CPS_MAX_RXG_MEMBERS)
+		n = CPS_MAX_RXG_MEMBERS;
+	g->nmembers = 0;
+	memset(g->members, 0, sizeof(g->members));
+	for (int j = 0; j < n; j++) {
+		int c = in->members[j];
+		if (c < 1)
+			continue;
+		g->members[g->nmembers++] = c - 1;
+	}
+	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	at_codeplug_free(&cp);
+	return 0;
+}
+
 const struct cps_backend cps_backend_anytone = {
 	.id = "anytone",
 	.display_name = "Anytone D878UV / D878UV II / D578UV",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RADIO_IDS | CPS_CAP_APRS,
+			CPS_CAP_RADIO_IDS | CPS_CAP_RX_GROUPS | CPS_CAP_APRS,
 	.probe = at_probe,
 	.open = at_open,
 	.close = at_close,
@@ -894,4 +990,6 @@ const struct cps_backend cps_backend_anytone = {
 	.put_radio_id = at_put_radio_id,
 	.list_scan_lists = at_list_scan_lists,
 	.put_scan_list = at_put_scan_list,
+	.list_rx_groups = at_list_rx_groups,
+	.put_rx_group = at_put_rx_group,
 };
