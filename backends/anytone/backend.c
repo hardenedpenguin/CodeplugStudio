@@ -5,11 +5,14 @@
 #include "codeplug.h"
 #include "image.h"
 #include "protocol.h"
+#include "schema.h"
+#include "schema_catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 const struct cps_backend cps_backend_anytone;
 
@@ -18,6 +21,7 @@ struct at_priv {
 	int have_image;
 	unsigned chunk_size;
 	char radio_model[8]; /* last identify, for write_allowed */
+	struct at_schema *schema; /* lazy-loaded for optional settings */
 };
 
 /* Anytone USB CDC ACM IDs (from qdmr / AnyTone_CPS). */
@@ -29,6 +33,14 @@ static const struct cps_usb_id at_ids[] = {
 static struct at_priv *at_priv(struct cps_session *s)
 {
 	return s ? (struct at_priv *)s->priv : NULL;
+}
+
+static void at_drop_schema(struct at_priv *priv)
+{
+	if (!priv)
+		return;
+	at_schema_free(priv->schema);
+	priv->schema = NULL;
 }
 
 static int path_is_json(const char *path)
@@ -111,6 +123,7 @@ static void at_close(struct cps_session *s)
 	if (s->priv) {
 		struct at_priv *priv = at_priv(s);
 		at_image_free(&priv->image);
+		at_schema_free(priv->schema);
 		free(priv);
 	}
 	free(s);
@@ -225,10 +238,9 @@ static int do_dump(int fd, void *ctx)
 		return -1;
 
 	c->priv->have_image = 1;
+	at_drop_schema(c->priv);
 	return 0;
 }
-
-static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct at_priv *priv = at_priv(s);
 	struct at_dump_ctx ctx;
@@ -367,6 +379,7 @@ static int at_import_file(struct cps_session *s, const char *path)
 	if (at_image_load(&priv->image, path) != 0)
 		return -1;
 	priv->have_image = 1;
+	at_drop_schema(priv);
 	return 0;
 }
 
@@ -436,6 +449,9 @@ static void at_ch_to_cps(const struct at_channel *in, struct cps_channel *out)
 	out->radio_id = in->radio_id_index >= 0 ? in->radio_id_index + 1 : 0;
 	out->scan_list = in->scan_list_index >= 0 ? in->scan_list_index + 1 : 0;
 	out->rx_group = in->rx_group_index >= 0 ? in->rx_group_index + 1 : 0;
+	out->color_code = in->color_code;
+	out->timeslot = in->timeslot ? in->timeslot : 1;
+	out->rx_only = in->rx_only;
 }
 
 static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
@@ -450,7 +466,9 @@ static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
 	out->power = in->tx_power > 3 ? 3 : in->tx_power;
 	out->mode = (uint8_t)(in->modulation < 0 ? 0 : (in->modulation > 3 ? 3 : in->modulation));
 	out->bandwidth_wide = in->bandwidth ? 0 : 1;
-	out->timeslot = 1;
+	out->timeslot = in->timeslot == 2 ? 2 : 1;
+	out->color_code = in->color_code > 15 ? 15 : in->color_code;
+	out->rx_only = in->rx_only ? 1 : 0;
 	out->contact_index = in->contact > 0 ? in->contact - 1 : -1;
 	out->radio_id_index = in->radio_id > 0 ? in->radio_id - 1 : -1;
 	out->scan_list_index = in->scan_list > 0 ? in->scan_list - 1 : -1;
@@ -509,9 +527,6 @@ static int at_put_channel(struct cps_session *s, const struct cps_channel *in)
 	at_ch_from_cps(in, &ch);
 	rc = at_channel_from_image(&priv->image, ch.index, &cur);
 	if (rc == 0) {
-		ch.color_code = cur.color_code;
-		ch.timeslot = cur.timeslot ? cur.timeslot : 1;
-		ch.rx_only = cur.rx_only;
 		ch.admit = cur.admit;
 	}
 	return at_channel_to_image(&priv->image, &ch);
@@ -962,6 +977,98 @@ static int at_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
 	return 0;
 }
 
+static int at_schema_path_for(const struct at_schema_id *id, char *out, size_t out_sz)
+{
+	const char *env = getenv("CODEPLUG_STUDIO_SCHEMA");
+	const char *dirs[4];
+	size_t nd = 0;
+
+	if (env && env[0])
+		dirs[nd++] = env;
+	dirs[nd++] = "backends/anytone/schema";
+	dirs[nd++] = "/usr/local/share/codeplug-studio/schema/anytone";
+	dirs[nd++] = "/usr/share/codeplug-studio/schema/anytone";
+
+	for (size_t i = 0; i < nd; i++) {
+		snprintf(out, out_sz, "%s/%s", dirs[i], id->json_name);
+		if (access(out, R_OK) == 0)
+			return 0;
+	}
+	return -1;
+}
+
+static struct at_schema *at_ensure_schema(struct at_priv *priv)
+{
+	char model[16];
+	const struct at_schema_id *id;
+	char path[512];
+
+	if (!priv || !priv->have_image)
+		return NULL;
+	if (priv->schema)
+		return priv->schema;
+
+	memset(model, 0, sizeof(model));
+	memcpy(model, priv->image.model, sizeof(priv->image.model));
+	if (!model[0] && priv->radio_model[0])
+		snprintf(model, sizeof(model), "%s", priv->radio_model);
+	id = at_schema_lookup(model);
+	if (!id)
+		return NULL;
+	if (at_schema_path_for(id, path, sizeof(path)) != 0)
+		return NULL;
+	priv->schema = at_schema_load_file(path);
+	return priv->schema;
+}
+
+static int at_get_optional_json(struct cps_session *s, char **json_out)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_schema *sch;
+	cJSON *opt;
+	char *printed;
+
+	if (!priv || !priv->have_image || !json_out)
+		return -1;
+	*json_out = NULL;
+	sch = at_ensure_schema(priv);
+	if (!sch)
+		return -1;
+	opt = at_schema_decode_optional(sch, &priv->image);
+	if (!opt)
+		return -1;
+	printed = cJSON_PrintUnformatted(opt);
+	cJSON_Delete(opt);
+	if (!printed)
+		return -1;
+	*json_out = printed;
+	return 0;
+}
+
+static int at_put_optional_json(struct cps_session *s, const char *json)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_schema *sch;
+	cJSON *opt;
+
+	if (!priv || !priv->have_image || !json)
+		return -1;
+	sch = at_ensure_schema(priv);
+	if (!sch)
+		return -1;
+	opt = cJSON_Parse(json);
+	if (!opt || !cJSON_IsObject(opt)) {
+		cJSON_Delete(opt);
+		return -1;
+	}
+	if (at_schema_encode_optional(sch, &priv->image, opt) != 0) {
+		cJSON_Delete(opt);
+		return -1;
+	}
+	cJSON_Delete(opt);
+	return 0;
+}
+
 const struct cps_backend cps_backend_anytone = {
 	.id = "anytone",
 	.display_name = "Anytone D878UV / D878UV II / D578UV",
@@ -992,4 +1099,6 @@ const struct cps_backend cps_backend_anytone = {
 	.put_scan_list = at_put_scan_list,
 	.list_rx_groups = at_list_rx_groups,
 	.put_rx_group = at_put_rx_group,
+	.get_optional_json = at_get_optional_json,
+	.put_optional_json = at_put_optional_json,
 };

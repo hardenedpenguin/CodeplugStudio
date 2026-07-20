@@ -13,9 +13,9 @@ More firmwares will plug in as backends become available.
 ## Status
 
 **Both radio cores are live.** GTK has Open/Save/Read/Write plus capability pages:
-Channels (both; AnyTone DMR refs), Settings & Band plans (nicFW), Contacts, Zones,
-Radio IDs, Scan lists, and RX groups (AnyTone). Debian packages and GitHub CI are
-live at
+Channels (both; AnyTone DMR refs + CC/TS), Settings & Band plans (nicFW), Contacts,
+Zones, Radio IDs, Scan lists, RX groups, and schema-backed Optional settings
+(APRS/GPS/Boot/…). Debian packages and GitHub CI are live at
 [hardenedpenguin/CodeplugStudio](https://github.com/hardenedpenguin/CodeplugStudio).
 Migrated from:
 

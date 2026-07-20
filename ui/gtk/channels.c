@@ -57,6 +57,9 @@ typedef struct {
 	GtkDropDown *radio_id;
 	GtkDropDown *scan_list;
 	GtkDropDown *rx_group;
+	GtkSpinButton *color_code;
+	GtkDropDown *timeslot;
+	GtkDropDown *rx_only;
 	int *contact_nums;
 	int *radio_id_nums;
 	int *scan_list_nums;
@@ -145,6 +148,12 @@ static void on_edit_save(GtkButton *btn, gpointer data)
 			i = gtk_drop_down_get_selected(ctx->rx_group);
 			ch.rx_group = ctx->rx_group_nums[i];
 		}
+		if (ctx->color_code)
+			ch.color_code = (uint8_t)gtk_spin_button_get_value_as_int(ctx->color_code);
+		if (ctx->timeslot)
+			ch.timeslot = gtk_drop_down_get_selected(ctx->timeslot) == 1 ? 2 : 1;
+		if (ctx->rx_only)
+			ch.rx_only = gtk_drop_down_get_selected(ctx->rx_only) ? 1 : 0;
 	}
 
 	if (b->put_channel(st->session, &ch) != 0) {
@@ -282,6 +291,20 @@ static void open_edit_dialog(AppState *st, const struct cps_channel *ch, int is_
 		(const char *[]){ "Wide", "Narrow", NULL }));
 	gtk_drop_down_set_selected(ctx->bw, ch->bandwidth ? 1 : 0);
 	ADD_ROW("Bandwidth", GTK_WIDGET(ctx->bw));
+
+	if (anytone) {
+		ctx->color_code = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 15, 1));
+		gtk_spin_button_set_value(ctx->color_code, ch->color_code);
+		ADD_ROW("Color code", GTK_WIDGET(ctx->color_code));
+		ctx->timeslot = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "TS1", "TS2", NULL }));
+		gtk_drop_down_set_selected(ctx->timeslot, ch->timeslot == 2 ? 1 : 0);
+		ADD_ROW("Time slot", GTK_WIDGET(ctx->timeslot));
+		ctx->rx_only = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "No", "Yes", NULL }));
+		gtk_drop_down_set_selected(ctx->rx_only, ch->rx_only ? 1 : 0);
+		ADD_ROW("RX only", GTK_WIDGET(ctx->rx_only));
+	}
 
 	if (anytone) {
 		const struct cps_backend *b = st->session->backend;

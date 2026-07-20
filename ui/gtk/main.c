@@ -44,6 +44,7 @@ void cps_gtk_refresh_all(AppState *st)
 	cps_gtk_radio_ids_reload(st);
 	cps_gtk_scan_lists_reload(st);
 	cps_gtk_rx_groups_reload(st);
+	cps_gtk_optional_reload(st);
 }
 
 static const char *backend_for_path(const char *path)
@@ -467,6 +468,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	cps_gtk_radio_ids_build(st);
 	cps_gtk_scan_lists_build(st);
 	cps_gtk_rx_groups_build(st);
+	cps_gtk_optional_build(st);
 	adw_view_stack_add_titled(st->stack, st->channels_host, "channels", "Channels");
 	adw_view_stack_add_titled(st->stack, st->settings_host, "settings", "Settings");
 	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Band plans");
@@ -475,6 +477,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	adw_view_stack_add_titled(st->stack, st->radio_ids_host, "radio-ids", "Radio IDs");
 	adw_view_stack_add_titled(st->stack, st->scan_lists_host, "scan-lists", "Scan lists");
 	adw_view_stack_add_titled(st->stack, st->rx_groups_host, "rx-groups", "RX groups");
+	adw_view_stack_add_titled(st->stack, st->optional_host, "optional", "Optional");
 
 	switcher = ADW_VIEW_SWITCHER(adw_view_switcher_new());
 	adw_view_switcher_set_stack(switcher, st->stack);

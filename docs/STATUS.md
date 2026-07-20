@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.1` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | RX groups + channel DMR reference pickers |
+| Last milestone | Channel CC/TS/RX-only + schema Optional settings page |
 
 ## Done
 
@@ -31,19 +31,21 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Scan lists editor** — dual-list channel membership (AnyTone)
 - [x] **RX groups editor** — dual-list contact membership (AnyTone)
 - [x] **Channel DMR pickers** — TX contact, Radio ID, Scan list, RX group
+- [x] **Channel digital fields** — color code, timeslot, RX only
+- [x] **Optional settings (schema)** — APRS/GPS/Boot/… section editor via JSON schema
 
 ## Next (in order)
 
-1. [ ] APRS/GPS/roaming via schema optional settings (or archive old repos if parity is “good enough”)
-2. [ ] Channel color code / timeslot / RX-only fields in GTK
+1. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+2. [ ] Capability-gated tab visibility (hide nicFW-only / AnyTone-only pages)
 
 ## Explicitly not done
 
-- Full DMR optional-settings UI (APRS/GPS/roaming/…) in GTK — schema-backed, not structured yet
+- Rich typed widgets for every optional field (generic number/string/bool editors only)
+- Optional bank/array editors (roaming channels, etc.) — use JSON export for now
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
-- Runtime loading of AnyTone schema JSON in the GTK shell
-- Channel color code / timeslot / RX-only / admit editing (preserved on save)
 - Zone insert/reorder/delete slot management (add + edit membership only)
+- Admit criterion editing on channels (preserved on save)
 
 ## How to verify right now
 
@@ -52,7 +54,7 @@ cd /home/repos/CodeplugStudio
 make
 ./codeplug-studio ui
 # Open .h3cp → Channels / Settings / Band plans
-# Open .atcp → Channels (DMR refs) / Contacts / Zones / Radio IDs / Scan / RX groups
+# Open .atcp → Channels / Optional (APRS…) / Contacts / Zones / …
 ```
 
 ## Session handoff

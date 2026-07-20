@@ -48,6 +48,9 @@ struct cps_channel {
 	int radio_id;
 	int scan_list;
 	int rx_group;
+	uint8_t color_code; /* 0–15 */
+	uint8_t timeslot; /* 1 or 2 */
+	uint8_t rx_only;
 };
 
 /* Subset of radio settings shared by capability pages (nicFW first). */
@@ -179,6 +182,9 @@ struct cps_backend {
 	int (*list_rx_groups)(struct cps_session *s, struct cps_rx_group *out,
 			       size_t cap);
 	int (*put_rx_group)(struct cps_session *s, const struct cps_rx_group *in);
+	/* Optional settings blob (AnyTone schema JSON object string). */
+	int (*get_optional_json)(struct cps_session *s, char **json_out);
+	int (*put_optional_json)(struct cps_session *s, const char *json);
 };
 
 /* NULL-terminated list of registered backends. */
