@@ -1,0 +1,40 @@
+Source: codeplug-studio
+Section: hamradio
+Priority: optional
+Maintainer: Jory A. Pratt (W5GLE) <geekypenguin@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               pkg-config,
+               libgtk-4-dev,
+               libadwaita-1-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/hardenedpenguin/CodeplugStudio
+Vcs-Browser: https://github.com/hardenedpenguin/CodeplugStudio
+Vcs-Git: https://github.com/hardenedpenguin/CodeplugStudio.git
+Rules-Requires-Root: no
+
+Package: codeplug-studio
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: multi-radio Linux CPS (Anytone + nicFW)
+ Native GTK Codeplug Studio for programming supported ham radios over USB.
+ Read and write Anytone DMR (.atcp) and TIDRADIO TD-H3 nicFW (.h3cp) codeplugs,
+ with channel editors and capability pages for settings, band plans, contacts,
+ and zones.
+ .
+ Includes combined udev rules for common programming cables.
+
+Package: anytone
+Architecture: all
+Section: oldlibs
+Depends: codeplug-studio (>= 0.0.1), ${misc:Depends}
+Description: transitional package to codeplug-studio
+ The former anytone CPS is now provided by codeplug-studio.
+ This transitional package depends on codeplug-studio and can be safely removed.
+
+Package: nicfw
+Architecture: all
+Section: oldlibs
+Depends: codeplug-studio (>= 0.0.1), ${misc:Depends}
+Description: transitional package to codeplug-studio
+ The former nicfw CPS is now provided by codeplug-studio.
+ This transitional package depends on codeplug-studio and can be safely removed.

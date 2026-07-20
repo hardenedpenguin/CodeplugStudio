@@ -1,0 +1,8 @@
+codeplug-studio (0.0.1-1) unstable; urgency=medium
+
+  * Initial Debian package release
+  * Unified GTK4 Codeplug Studio for Anytone and nicFW radios
+  * CLI dump/restore/export/import and native channel editors
+  * Transitional anytone and nicfw metapackages
+
+ -- Jory A. Pratt (W5GLE) <geekypenguin@gmail.com>  Mon, 20 Jul 2026 17:03:00 -0500

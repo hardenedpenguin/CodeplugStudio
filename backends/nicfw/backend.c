@@ -2,11 +2,23 @@
 #include "cps_serial.h"
 #include "cps_util.h"
 
+#include "codeplug.h"
+#include "eeprom.h"
+#include "json_io.h"
+#include "protocol.h"
+#include "settings.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 const struct cps_backend cps_backend_nicfw;
+
+struct nf_priv {
+	struct nf_image image;
+	int have_image;
+};
 
 /* TIDRADIO TD-H3 / nicFW USB-serial adapters. */
 static const struct cps_usb_id nf_ids[] = {
@@ -15,6 +27,20 @@ static const struct cps_usb_id nf_ids[] = {
 	{ 0x10c4, 0xea60 }, /* CP210x */
 	{ 0x0403, 0x6001 }, /* FT232 */
 };
+
+static struct nf_priv *nf_priv(struct cps_session *s)
+{
+	return s ? (struct nf_priv *)s->priv : NULL;
+}
+
+static int path_is_json(const char *path)
+{
+	size_t n;
+	if (!path)
+		return 0;
+	n = strlen(path);
+	return n >= 5 && strcasecmp(path + n - 5, ".json") == 0;
+}
 
 static int nf_probe(char *dev_out, size_t dev_out_sz)
 {
@@ -31,21 +57,37 @@ static int nf_probe(char *dev_out, size_t dev_out_sz)
 static int nf_open(struct cps_session **out, const char *device)
 {
 	char path[128];
-	if (!device || !device[0]) {
-		if (nf_probe(path, sizeof(path)) != 0)
+	int offline = 0;
+	int fd = -1;
+
+	if (device && strcmp(device, "-") == 0)
+		offline = 1;
+
+	if (!offline) {
+		if (!device || !device[0]) {
+			if (nf_probe(path, sizeof(path)) != 0)
+				return -1;
+			device = path;
+		}
+		fd = cps_serial_open(device, 38400);
+		if (fd < 0)
 			return -1;
-		device = path;
 	}
-	int fd = cps_serial_open(device, 38400);
-	if (fd < 0)
-		return -1;
+
 	struct cps_session *s = calloc(1, sizeof(*s));
-	if (!s) {
-		cps_serial_close(fd);
+	struct nf_priv *priv = calloc(1, sizeof(*priv));
+	if (!s || !priv) {
+		free(s);
+		free(priv);
+		if (fd >= 0)
+			cps_serial_close(fd);
 		return -1;
 	}
+
+	nf_image_init(&priv->image);
 	s->backend = &cps_backend_nicfw;
 	s->fd = fd;
+	s->priv = priv;
 	*out = s;
 	return 0;
 }
@@ -54,45 +96,398 @@ static void nf_close(struct cps_session *s)
 {
 	if (!s)
 		return;
-	cps_serial_close(s->fd);
+	if (s->fd >= 0)
+		cps_serial_close(s->fd);
 	free(s->priv);
 	free(s);
 }
 
-static int nf_identify(struct cps_session *s, struct cps_identity *id)
+static int nf_connect(struct cps_session *s, const char *device)
 {
-	(void)s;
-	if (!id)
+	char path[128];
+
+	if (!s)
 		return -1;
-	memset(id, 0, sizeof(*id));
-	snprintf(id->vendor, sizeof(id->vendor), "TIDRADIO");
-	snprintf(id->model, sizeof(id->model), "TD-H3 (nicFW)");
-	snprintf(id->firmware, sizeof(id->firmware), "(pending)");
-	snprintf(id->backend_id, sizeof(id->backend_id), "nicfw");
+	if (!device || !device[0]) {
+		if (nf_probe(path, sizeof(path)) != 0)
+			return -1;
+		device = path;
+	}
+	if (s->fd >= 0) {
+		cps_serial_close(s->fd);
+		s->fd = -1;
+	}
+	s->fd = cps_serial_open(device, 38400);
+	return s->fd < 0 ? -1 : 0;
+}
+
+static void nf_ch_to_cps(const struct nf_channel *in, struct cps_channel *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->number = in->number;
+	snprintf(out->name, sizeof(out->name), "%s", in->name);
+	out->rx_hz = in->rx_hz;
+	out->tx_hz = in->tx_hz;
+	out->rx_tone = in->rx_tone;
+	out->tx_tone = in->tx_tone;
+	out->tx_power = in->tx_power;
+	out->modulation = in->modulation;
+	out->bandwidth = in->bandwidth;
+	snprintf(out->groups, sizeof(out->groups), "%s", in->groups);
+	out->empty = in->empty;
+}
+
+static void nf_ch_from_cps(const struct cps_channel *in, struct nf_channel *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->number = in->number;
+	memcpy(out->name, in->name, sizeof(out->name) - 1);
+	out->name[sizeof(out->name) - 1] = '\0';
+	out->rx_hz = in->rx_hz;
+	out->tx_hz = in->tx_hz;
+	out->rx_tone = in->rx_tone;
+	out->tx_tone = in->tx_tone;
+	out->tx_power = in->tx_power;
+	out->modulation = in->modulation;
+	out->bandwidth = in->bandwidth;
+	memcpy(out->groups, in->groups, sizeof(out->groups) - 1);
+	out->groups[sizeof(out->groups) - 1] = '\0';
+	out->empty = in->empty;
+	out->flags_raw = (uint8_t)(0xf8 | ((in->modulation & 3) << 1) | (in->bandwidth & 1));
+}
+
+static int nf_list_channels(struct cps_session *s, struct cps_channel *out, size_t cap)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_channel list[NF_NUM_CHANNELS];
+	int n, i, w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	n = nf_codeplug_list_channels(&priv->image, list, NF_NUM_CHANNELS);
+	if (n < 0)
+		return -1;
+	for (i = 0; i < n && (size_t)w < cap; i++)
+		nf_ch_to_cps(&list[i], &out[w++]);
+	return w;
+}
+
+static int nf_get_channel(struct cps_session *s, int number, struct cps_channel *out)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_channel ch;
+
+	if (!priv || !priv->have_image || !out)
+		return -1;
+	if (nf_channel_from_image(&priv->image, number, &ch) != 0)
+		return -1;
+	nf_ch_to_cps(&ch, out);
 	return 0;
 }
 
-static int nf_nyi(struct cps_session *s, cps_progress_fn cb, void *ud)
+static int nf_put_channel(struct cps_session *s, const struct cps_channel *in)
 {
-	(void)s;
-	(void)cb;
-	(void)ud;
-	return -1;
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_channel ch, cur;
+
+	if (!priv || !priv->have_image || !in)
+		return -1;
+	if (in->number < 1 || in->number > NF_NUM_CHANNELS)
+		return -1;
+
+	nf_ch_from_cps(in, &ch);
+	if (nf_channel_from_image(&priv->image, in->number, &cur) == 0 && !cur.empty) {
+		ch.flags_raw = (uint8_t)((cur.flags_raw & 0xf8) |
+					 ((in->modulation & 3) << 1) |
+					 (in->bandwidth & 1));
+	}
+	return nf_channel_to_image(&priv->image, &ch);
 }
 
-static int nf_file_nyi(struct cps_session *s, const char *path)
+static void nf_fill_identity(struct nf_priv *priv, struct cps_identity *id)
 {
-	(void)s;
-	(void)path;
-	return -1;
+	memset(id, 0, sizeof(*id));
+	snprintf(id->vendor, sizeof(id->vendor), "TIDRADIO");
+	snprintf(id->model, sizeof(id->model), "TD-H3 (nicFW)");
+	snprintf(id->backend_id, sizeof(id->backend_id), "nicfw");
+	if (priv && priv->have_image) {
+		snprintf(id->firmware, sizeof(id->firmware), "%s",
+			 priv->image.endian == NF_ENDIAN_BIG ? "V2.5.x" : "V2.0.x");
+	} else {
+		snprintf(id->firmware, sizeof(id->firmware), "%s", "");
+	}
+}
+
+static int nf_identify(struct cps_session *s, struct cps_identity *id)
+{
+	struct nf_priv *priv = nf_priv(s);
+	if (!s || !id)
+		return -1;
+
+	if (s->fd >= 0) {
+		if (nf_ping(s->fd) != 0)
+			return -1;
+	}
+
+	nf_fill_identity(priv, id);
+	return 0;
+}
+
+struct nf_progress_ctx {
+	cps_progress_fn cb;
+	void *ud;
+};
+
+static void nf_progress_adapt(unsigned block, unsigned total, void *ctx)
+{
+	struct nf_progress_ctx *p = ctx;
+	if (p && p->cb)
+		p->cb(block, total, "EEPROM", p->ud);
+}
+
+static int nf_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_progress_ctx pctx = { .cb = cb, .ud = ud };
+
+	if (!s || !priv || s->fd < 0)
+		return -1;
+
+	nf_image_init(&priv->image);
+	if (nf_eeprom_read_all(s->fd, priv->image.data, sizeof(priv->image.data),
+			       nf_progress_adapt, &pctx) != 0)
+		return -1;
+
+	priv->image.endian =
+		nf_image_guess_endian(priv->image.data, sizeof(priv->image.data));
+	priv->have_image = 1;
+	return 0;
 }
 
 static int nf_write_allowed(struct cps_session *s, char *err, size_t err_sz)
 {
-	(void)s;
-	if (err && err_sz)
-		snprintf(err, err_sz, "nicfw write not implemented yet");
+	struct nf_priv *priv = nf_priv(s);
+	char desc[192];
+
+	if (!priv || !priv->have_image) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "no codeplug image loaded");
+		return -1;
+	}
+
+	if (nf_image_power_tables_documented(&priv->image))
+		return 0;
+
+	nf_image_power_tables_describe(&priv->image, desc, sizeof(desc));
+	if (err && err_sz) {
+		snprintf(err, err_sz,
+			 "%s — refuse write (use --force if this radio truly has blank PA tables)",
+			 desc);
+	}
 	return -1;
+}
+
+static int nf_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_progress_ctx pctx = { .cb = cb, .ud = ud };
+
+	if (!s || !priv || !priv->have_image || s->fd < 0)
+		return -1;
+
+	return nf_eeprom_write_all(s->fd, priv->image.data, sizeof(priv->image.data),
+				   nf_progress_adapt, &pctx);
+}
+
+static int nf_import_json(struct nf_priv *priv, const char *path,
+			  const struct nf_image *base)
+{
+	size_t got = 0;
+	char *json = NULL;
+	FILE *f = fopen(path, "rb");
+	const char *warn = NULL;
+
+	if (!f)
+		return -1;
+	if (fseek(f, 0, SEEK_END) != 0) {
+		fclose(f);
+		return -1;
+	}
+	long sz = ftell(f);
+	if (sz < 0) {
+		fclose(f);
+		return -1;
+	}
+	rewind(f);
+	json = malloc((size_t)sz + 1);
+	if (!json) {
+		fclose(f);
+		return -1;
+	}
+	got = fread(json, 1, (size_t)sz, f);
+	fclose(f);
+	json[got] = '\0';
+
+	if (nf_codeplug_from_json(&priv->image, json, base, &warn) != 0) {
+		free(json);
+		return -1;
+	}
+	free(json);
+	(void)warn;
+	priv->have_image = 1;
+	return 0;
+}
+
+static int nf_import_file(struct cps_session *s, const char *path)
+{
+	struct nf_priv *priv = nf_priv(s);
+	if (!priv || !path)
+		return -1;
+
+	if (path_is_json(path))
+		return nf_import_json(priv, path, NULL);
+
+	nf_image_init(&priv->image);
+	if (nf_image_load(&priv->image, path) != 0)
+		return -1;
+	priv->have_image = 1;
+	return 0;
+}
+
+static int nf_export_file(struct cps_session *s, const char *path)
+{
+	struct nf_priv *priv = nf_priv(s);
+	if (!priv || !priv->have_image || !path)
+		return -1;
+
+	if (path_is_json(path)) {
+		char *json = nf_codeplug_to_json(&priv->image);
+		int rc;
+		if (!json)
+			return -1;
+		rc = cps_write_file(path, json, strlen(json));
+		free(json);
+		return rc;
+	}
+
+	return nf_image_save(&priv->image, path);
+}
+
+static int nf_get_settings(struct cps_session *s, struct cps_settings *out)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_settings ns;
+
+	if (!priv || !priv->have_image || !out)
+		return -1;
+	if (nf_settings_from_image(&priv->image, &ns) != 0)
+		return -1;
+	memset(out, 0, sizeof(*out));
+	out->squelch = ns.squelch;
+	out->dual_watch = ns.dual_watch;
+	out->active_vfo = ns.active_vfo;
+	out->step_hz = ns.step;
+	out->mic_gain = ns.mic_gain;
+	out->lcd_brightness = ns.lcd_brightness;
+	out->lcd_timeout = ns.lcd_timeout;
+	out->vox = ns.vox;
+	out->vox_tail = ns.vox_tail;
+	out->tx_timeout = ns.tx_timeout;
+	out->key_tones = ns.key_tones;
+	out->power_save = ns.power_save;
+	out->bluetooth = ns.bluetooth;
+	out->key_lock = ns.key_lock;
+	out->rf_gain = ns.rf_gain;
+	out->ste = ns.ste;
+	out->scan_resume = ns.scan_resume;
+	out->tone_monitor = ns.tone_monitor;
+	out->repeater_tone = ns.repeater_tone;
+	return 0;
+}
+
+static int nf_put_settings(struct cps_session *s, const struct cps_settings *in)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_settings ns;
+
+	if (!priv || !priv->have_image || !in)
+		return -1;
+	if (nf_settings_from_image(&priv->image, &ns) != 0)
+		return -1;
+	ns.squelch = in->squelch;
+	ns.dual_watch = in->dual_watch;
+	ns.active_vfo = in->active_vfo;
+	ns.step = in->step_hz;
+	ns.mic_gain = in->mic_gain;
+	ns.lcd_brightness = in->lcd_brightness;
+	ns.lcd_timeout = in->lcd_timeout;
+	ns.vox = in->vox;
+	ns.vox_tail = in->vox_tail;
+	ns.tx_timeout = in->tx_timeout;
+	ns.key_tones = in->key_tones;
+	ns.power_save = in->power_save;
+	ns.bluetooth = in->bluetooth;
+	ns.key_lock = in->key_lock;
+	ns.rf_gain = in->rf_gain;
+	ns.ste = in->ste;
+	ns.scan_resume = in->scan_resume;
+	ns.tone_monitor = in->tone_monitor;
+	ns.repeater_tone = in->repeater_tone;
+	if (!ns.magic)
+		ns.magic = NF_SETTINGS_MAGIC;
+	return nf_settings_to_image(&priv->image, &ns);
+}
+
+static int nf_list_band_plans(struct cps_session *s, struct cps_band_plan *out,
+			      size_t cap)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_band_plan plans[NF_NUM_BAND_PLANS];
+	size_t n = NF_NUM_BAND_PLANS;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	if (nf_band_plans_from_image(&priv->image, plans) != 0)
+		return -1;
+	if (cap < n)
+		n = cap;
+	for (size_t i = 0; i < n; i++) {
+		memset(&out[w], 0, sizeof(out[w]));
+		out[w].index = (int)i;
+		out[w].start_hz = plans[i].start_hz;
+		out[w].end_hz = plans[i].end_hz;
+		out[w].max_power = plans[i].max_power;
+		out[w].tx_allowed = plans[i].tx_allowed;
+		out[w].wrap = plans[i].wrap;
+		out[w].modulation = plans[i].modulation;
+		out[w].bandwidth = plans[i].bandwidth;
+		out[w].empty = plans[i].empty;
+		w++;
+	}
+	return w;
+}
+
+static int nf_put_band_plan(struct cps_session *s, const struct cps_band_plan *in)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_band_plan plans[NF_NUM_BAND_PLANS];
+
+	if (!priv || !priv->have_image || !in)
+		return -1;
+	if (in->index < 0 || in->index >= NF_NUM_BAND_PLANS)
+		return -1;
+	if (nf_band_plans_from_image(&priv->image, plans) != 0)
+		return -1;
+	plans[in->index].start_hz = in->start_hz;
+	plans[in->index].end_hz = in->end_hz;
+	plans[in->index].max_power = in->max_power;
+	plans[in->index].tx_allowed = in->tx_allowed;
+	plans[in->index].wrap = in->wrap;
+	plans[in->index].modulation = in->modulation;
+	plans[in->index].bandwidth = in->bandwidth;
+	plans[in->index].empty = in->empty || (in->start_hz == 0 && in->end_hz == 0);
+	return nf_band_plans_to_image(&priv->image, plans);
 }
 
 const struct cps_backend cps_backend_nicfw = {
@@ -104,10 +499,18 @@ const struct cps_backend cps_backend_nicfw = {
 	.probe = nf_probe,
 	.open = nf_open,
 	.close = nf_close,
+	.connect = nf_connect,
 	.identify = nf_identify,
-	.read_all = nf_nyi,
-	.write_all = nf_nyi,
-	.import_file = nf_file_nyi,
-	.export_file = nf_file_nyi,
+	.read_all = nf_read_all,
+	.write_all = nf_write_all,
+	.import_file = nf_import_file,
+	.export_file = nf_export_file,
 	.write_allowed = nf_write_allowed,
+	.list_channels = nf_list_channels,
+	.get_channel = nf_get_channel,
+	.put_channel = nf_put_channel,
+	.get_settings = nf_get_settings,
+	.put_settings = nf_put_settings,
+	.list_band_plans = nf_list_band_plans,
+	.put_band_plan = nf_put_band_plan,
 };

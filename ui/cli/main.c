@@ -2,21 +2,88 @@
 #include "cps_serial.h"
 #include "cps_version.h"
 
+#include <getopt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
 		"%s %s — multi-radio Linux CPS\n\n"
 		"Usage:\n"
-		"  %s backends              List radio backends\n"
-		"  %s detect                Probe USB ports per backend\n"
-		"  %s ui                    Launch GTK frontend\n"
-		"  %s version               Print version\n"
-		"  %s help                  This help\n",
-		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0);
+		"  %s backends                         List radio backends\n"
+		"  %s detect                           Probe USB ports per backend\n"
+		"  %s dump -o FILE.{h3cp,atcp} [-d DEV] [-b BACKEND]\n"
+		"  %s restore -i FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--force]\n"
+		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
+		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
+		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
+		"  %s ui                               Launch GTK frontend\n"
+		"  %s version                          Print version\n"
+		"  %s help                             This help\n\n"
+		"File extension picks the backend when -b is omitted "
+		"(.h3cp→nicfw, .atcp→anytone).\n",
+		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
+		argv0, argv0, argv0, argv0);
+}
+
+static const char *backend_for_path(const char *path)
+{
+	size_t n;
+	if (!path)
+		return NULL;
+	n = strlen(path);
+	if (n >= 5 && strcasecmp(path + n - 5, ".h3cp") == 0)
+		return "nicfw";
+	if (n >= 5 && strcasecmp(path + n - 5, ".atcp") == 0)
+		return "anytone";
+	return NULL;
+}
+
+static void progress_stderr(unsigned long done, unsigned long total, const char *msg,
+			    void *ud)
+{
+	(void)ud;
+	fprintf(stderr, "\r%s %lu/%lu", msg ? msg : "progress", done, total);
+	if (done >= total)
+		fputc('\n', stderr);
+	fflush(stderr);
+}
+
+static const struct cps_backend *pick_backend(const char *id, char *dev_out,
+					     size_t dev_out_sz, int need_device)
+{
+	const struct cps_backend *b = NULL;
+
+	if (id && id[0]) {
+		b = cps_backend_find(id);
+		if (!b) {
+			fprintf(stderr, "unknown backend: %s\n", id);
+			return NULL;
+		}
+		if (need_device && (!dev_out[0]) && b->probe &&
+		    b->probe(dev_out, dev_out_sz) != 0) {
+			fprintf(stderr, "no device found for backend %s\n", b->id);
+			return NULL;
+		}
+		return b;
+	}
+
+	if (need_device) {
+		b = cps_backend_autodetect(dev_out, dev_out_sz);
+		if (!b) {
+			fprintf(stderr, "No supported radios detected.\n");
+			return NULL;
+		}
+		return b;
+	}
+
+	b = cps_backend_find("nicfw");
+	if (!b)
+		fprintf(stderr, "nicfw backend not registered\n");
+	return b;
 }
 
 static int cmd_backends(void)
@@ -41,10 +108,207 @@ static int cmd_detect(void)
 			printf("%-10s  (not found)\n", (*p)->id);
 		}
 	}
+	fflush(stdout);
 	if (!any) {
 		fprintf(stderr, "No supported radios detected.\n");
 		return 1;
 	}
+	return 0;
+}
+
+static int cmd_identify(const char *backend_id, const char *device)
+{
+	char dev[128];
+	snprintf(dev, sizeof(dev), "%s", device ? device : "");
+	const struct cps_backend *b = pick_backend(backend_id, dev, sizeof(dev), 1);
+	struct cps_session *s = NULL;
+	struct cps_identity id;
+
+	if (!b)
+		return 1;
+	if (b->open(&s, device && device[0] ? device : dev) != 0) {
+		fprintf(stderr, "failed to open %s\n",
+			device && device[0] ? device : (dev[0] ? dev : "(auto)"));
+		return 1;
+	}
+	if (b->identify(s, &id) != 0) {
+		fprintf(stderr, "identify failed — is the radio on?\n");
+		b->close(s);
+		return 1;
+	}
+	printf("%s / %s", id.vendor, id.model);
+	if (id.firmware[0])
+		printf("  fw %s", id.firmware);
+	printf("  [%s]\n", id.backend_id);
+	b->close(s);
+	return 0;
+}
+
+static int cmd_dump(const char *backend_id, const char *device, const char *out_path)
+{
+	char dev[128];
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+
+	if (!out_path || !out_path[0]) {
+		fprintf(stderr, "dump requires -o FILE\n");
+		return 1;
+	}
+
+	if (!id || !id[0])
+		id = backend_for_path(out_path);
+
+	snprintf(dev, sizeof(dev), "%s", device ? device : "");
+	b = pick_backend(id, dev, sizeof(dev), 1);
+	if (!b)
+		return 1;
+	if (b->open(&s, device && device[0] ? device : dev) != 0) {
+		fprintf(stderr, "failed to open device\n");
+		return 1;
+	}
+	fprintf(stderr, "Reading codeplug via %s...\n", b->id);
+	if (b->read_all(s, progress_stderr, NULL) != 0) {
+		fprintf(stderr, "read failed\n");
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, out_path) != 0) {
+		perror(out_path);
+		b->close(s);
+		return 1;
+	}
+	printf("Saved %s\n", out_path);
+	b->close(s);
+	return 0;
+}
+
+static int cmd_restore(const char *backend_id, const char *device, const char *in_path,
+		       int force)
+{
+	char dev[128];
+	char err[320];
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+
+	if (!in_path || !in_path[0]) {
+		fprintf(stderr, "restore requires -i FILE\n");
+		return 1;
+	}
+
+	if (!id || !id[0])
+		id = backend_for_path(in_path);
+
+	snprintf(dev, sizeof(dev), "%s", device ? device : "");
+	b = pick_backend(id, dev, sizeof(dev), 1);
+	if (!b)
+		return 1;
+	if (b->open(&s, device && device[0] ? device : dev) != 0) {
+		fprintf(stderr, "failed to open device\n");
+		return 1;
+	}
+	if (b->import_file(s, in_path) != 0) {
+		perror(in_path);
+		b->close(s);
+		return 1;
+	}
+	if (!force && b->write_allowed && b->write_allowed(s, err, sizeof(err)) != 0) {
+		fprintf(stderr, "%s\n", err);
+		b->close(s);
+		return 1;
+	}
+	fprintf(stderr, "Writing codeplug via %s...\n", b->id);
+	if (b->write_all(s, progress_stderr, NULL) != 0) {
+		fprintf(stderr, "write failed\n");
+		b->close(s);
+		return 1;
+	}
+	printf("Restored %s\n", in_path);
+	b->close(s);
+	return 0;
+}
+
+static int cmd_export(const char *backend_id, const char *in_path, const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "export requires -i FILE -o FILE\n");
+		return 1;
+	}
+
+	if (!id || !id[0]) {
+		id = backend_for_path(in_path);
+		if (!id)
+			id = "nicfw";
+	}
+
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b)
+		return 1;
+	/* Offline session: device "-" skips serial open. */
+	if (b->open(&s, "-") != 0) {
+		fprintf(stderr, "failed to open offline session\n");
+		return 1;
+	}
+	if (b->import_file(s, in_path) != 0) {
+		perror(in_path);
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, out_path) != 0) {
+		perror(out_path);
+		b->close(s);
+		return 1;
+	}
+	printf("Exported %s → %s\n", in_path, out_path);
+	b->close(s);
+	return 0;
+}
+
+static int cmd_import(const char *backend_id, const char *in_path, const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "import requires -i FILE -o FILE\n");
+		return 1;
+	}
+
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "nicfw";
+	}
+
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b)
+		return 1;
+	if (b->open(&s, "-") != 0) {
+		fprintf(stderr, "failed to open offline session\n");
+		return 1;
+	}
+	if (b->import_file(s, in_path) != 0) {
+		fprintf(stderr, "failed to import %s\n", in_path);
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, out_path) != 0) {
+		perror(out_path);
+		b->close(s);
+		return 1;
+	}
+	printf("Imported %s → %s\n", in_path, out_path);
+	b->close(s);
 	return 0;
 }
 
@@ -64,6 +328,11 @@ int cps_gtk_run(int argc, char **argv)
 int main(int argc, char **argv)
 {
 	const char *cmd = argc > 1 ? argv[1] : "help";
+	const char *device = NULL;
+	const char *backend_id = NULL;
+	const char *in_path = NULL;
+	const char *out_path = NULL;
+	int force = 0;
 
 	if (strcmp(cmd, "help") == 0 || strcmp(cmd, "-h") == 0 ||
 	    strcmp(cmd, "--help") == 0) {
@@ -80,6 +349,54 @@ int main(int argc, char **argv)
 		return cmd_detect();
 	if (strcmp(cmd, "ui") == 0)
 		return cps_gtk_run(argc, argv);
+
+	if (strcmp(cmd, "dump") == 0 || strcmp(cmd, "restore") == 0 ||
+	    strcmp(cmd, "export") == 0 || strcmp(cmd, "import") == 0 ||
+	    strcmp(cmd, "identify") == 0) {
+		static struct option longopts[] = {
+			{ "device", required_argument, 0, 'd' },
+			{ "backend", required_argument, 0, 'b' },
+			{ "input", required_argument, 0, 'i' },
+			{ "output", required_argument, 0, 'o' },
+			{ "force", no_argument, 0, 'f' },
+			{ 0, 0, 0, 0 },
+		};
+		optind = 2;
+		int c;
+		while ((c = getopt_long(argc, argv, "d:b:i:o:f", longopts, NULL)) != -1) {
+			switch (c) {
+			case 'd':
+				device = optarg;
+				break;
+			case 'b':
+				backend_id = optarg;
+				break;
+			case 'i':
+				in_path = optarg;
+				break;
+			case 'o':
+				out_path = optarg;
+				break;
+			case 'f':
+				force = 1;
+				break;
+			default:
+				usage(argv[0]);
+				return 2;
+			}
+		}
+
+		if (strcmp(cmd, "dump") == 0)
+			return cmd_dump(backend_id, device, out_path);
+		if (strcmp(cmd, "restore") == 0)
+			return cmd_restore(backend_id, device, in_path, force);
+		if (strcmp(cmd, "export") == 0)
+			return cmd_export(backend_id, in_path, out_path);
+		if (strcmp(cmd, "import") == 0)
+			return cmd_import(backend_id, in_path, out_path);
+		if (strcmp(cmd, "identify") == 0)
+			return cmd_identify(backend_id, device);
+	}
 
 	fprintf(stderr, "Unknown command: %s\n", cmd);
 	usage(argv[0]);

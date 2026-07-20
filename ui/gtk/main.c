@@ -1,75 +1,535 @@
-#include "cps_backend.h"
+#include "app.h"
 #include "cps_version.h"
 
-#include <adwaita.h>
-#include <gtk/gtk.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+void cps_gtk_set_status(AppState *st, const char *fmt, ...)
+{
+	char buf[256];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	gtk_label_set_text(st->status, buf);
+}
+
+void cps_gtk_toast(AppState *st, const char *msg)
+{
+	adw_toast_overlay_add_toast(st->toasts, adw_toast_new(msg));
+}
+
+void cps_gtk_set_dirty(AppState *st, int dirty)
+{
+	char title[256];
+	st->dirty = dirty ? 1 : 0;
+	if (st->path && st->path[0])
+		snprintf(title, sizeof(title), "%s%s — %s", dirty ? "• " : "",
+			 st->path, CPS_APP_NAME);
+	else
+		snprintf(title, sizeof(title), "%s%s", dirty ? "• Untitled — " : "",
+			 CPS_APP_NAME);
+	gtk_window_set_title(GTK_WINDOW(st->win), title);
+}
+
+void cps_gtk_refresh_all(AppState *st)
+{
+	cps_gtk_channels_reload(st);
+	cps_gtk_settings_reload(st);
+	cps_gtk_bands_reload(st);
+	cps_gtk_contacts_reload(st);
+	cps_gtk_zones_reload(st);
+}
+
+static const char *backend_for_path(const char *path)
+{
+	size_t n;
+	if (!path)
+		return NULL;
+	n = strlen(path);
+	if (n >= 5 && strcasecmp(path + n - 5, ".h3cp") == 0)
+		return "nicfw";
+	if (n >= 5 && strcasecmp(path + n - 5, ".atcp") == 0)
+		return "anytone";
+	if (n >= 5 && strcasecmp(path + n - 5, ".json") == 0)
+		return "nicfw";
+	return NULL;
+}
+
+static void session_close(AppState *st)
+{
+	if (st->session && st->session->backend)
+		st->session->backend->close(st->session);
+	st->session = NULL;
+}
+
+static int session_open_offline(AppState *st, const char *backend_id)
+{
+	const struct cps_backend *b = cps_backend_find(backend_id);
+	struct cps_session *s = NULL;
+
+	if (!b)
+		return -1;
+	session_close(st);
+	if (b->open(&s, "-") != 0)
+		return -1;
+	st->session = s;
+	return 0;
+}
+
+typedef struct {
+	AppState *st;
+	GtkProgressBar *bar;
+} ProgressCtx;
+
+static void progress_ui(unsigned long done, unsigned long total, const char *msg,
+			void *ud)
+{
+	ProgressCtx *ctx = ud;
+	double frac = total ? (double)done / (double)total : 0;
+	gtk_progress_bar_set_fraction(ctx->bar, frac);
+	if (msg)
+		gtk_progress_bar_set_text(ctx->bar, msg);
+	gtk_widget_set_visible(ctx->st->progress_box, TRUE);
+	while (g_main_context_pending(NULL))
+		g_main_context_iteration(NULL, FALSE);
+}
+
+static void progress_begin(AppState *st, ProgressCtx *ctx, const char *label)
+{
+	ctx->st = st;
+	ctx->bar = st->progress;
+	gtk_progress_bar_set_fraction(st->progress, 0);
+	gtk_progress_bar_set_show_text(st->progress, TRUE);
+	gtk_progress_bar_set_text(st->progress, label);
+	gtk_widget_set_visible(st->progress_box, TRUE);
+}
+
+static void progress_end(AppState *st)
+{
+	gtk_widget_set_visible(st->progress_box, FALSE);
+}
+
+typedef struct {
+	GMainLoop *loop;
+	char *response;
+} AlertWait;
+
+static void on_alert_chosen(GObject *src, GAsyncResult *res, gpointer data)
+{
+	AlertWait *w = data;
+	w->response = g_strdup(adw_alert_dialog_choose_finish(ADW_ALERT_DIALOG(src), res));
+	g_main_loop_quit(w->loop);
+}
+
+static char *alert_choose_sync(AppState *st, const char *heading, const char *body,
+			       const char *cancel_id, const char *ok_id, const char *ok_label)
+{
+	AdwDialog *dlg = adw_alert_dialog_new(heading, body);
+	AlertWait wait = { 0 };
+
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), cancel_id, "Cancel");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), ok_id, ok_label);
+	adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dlg), ok_id,
+						 ADW_RESPONSE_DESTRUCTIVE);
+	adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dlg), cancel_id);
+	adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dlg), cancel_id);
+
+	wait.loop = g_main_loop_new(NULL, FALSE);
+	adw_alert_dialog_choose(ADW_ALERT_DIALOG(dlg), GTK_WIDGET(st->win), NULL,
+				on_alert_chosen, &wait);
+	g_main_loop_run(wait.loop);
+	g_main_loop_unref(wait.loop);
+	return wait.response;
+}
+
+static int confirm_discard(AppState *st)
+{
+	char *resp;
+	int ok;
+
+	if (!st->dirty)
+		return 1;
+
+	resp = alert_choose_sync(st, "Discard unsaved changes?",
+				 "Your codeplug has unsaved edits.", "cancel", "discard",
+				 "Discard");
+	ok = resp && strcmp(resp, "discard") == 0;
+	g_free(resp);
+	return ok;
+}
+
+static void do_open_path(AppState *st, const char *path)
+{
+	const char *bid = backend_for_path(path);
+	if (!bid) {
+		cps_gtk_toast(st, "Unknown file type (use .h3cp or .atcp)");
+		return;
+	}
+	if (session_open_offline(st, bid) != 0) {
+		cps_gtk_toast(st, "Failed to open session");
+		return;
+	}
+	if (st->session->backend->import_file(st->session, path) != 0) {
+		cps_gtk_toast(st, "Failed to load file");
+		session_close(st);
+		return;
+	}
+	g_free(st->path);
+	st->path = g_strdup(path);
+	cps_gtk_set_dirty(st, 0);
+	cps_gtk_refresh_all(st);
+	cps_gtk_set_status(st, "Opened %s (%s)", path, bid);
+}
+
+static void on_open_finish(GObject *src, GAsyncResult *res, gpointer data)
+{
+	AppState *st = data;
+	GError *err = NULL;
+	GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, &err);
+	char *path;
+
+	if (err) {
+		if (!g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
+			cps_gtk_toast(st, err->message);
+		g_error_free(err);
+		return;
+	}
+	path = g_file_get_path(file);
+	g_object_unref(file);
+	if (path) {
+		do_open_path(st, path);
+		g_free(path);
+	}
+}
+
+static void action_open(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	GtkFileDialog *dlg;
+	GtkFileFilter *filt;
+	(void)a;
+	(void)p;
+
+	if (!confirm_discard(st))
+		return;
+
+	dlg = gtk_file_dialog_new();
+	gtk_file_dialog_set_title(dlg, "Open codeplug");
+	filt = gtk_file_filter_new();
+	gtk_file_filter_set_name(filt, "Codeplugs");
+	gtk_file_filter_add_pattern(filt, "*.h3cp");
+	gtk_file_filter_add_pattern(filt, "*.atcp");
+	gtk_file_filter_add_pattern(filt, "*.json");
+	gtk_file_dialog_set_default_filter(dlg, filt);
+	gtk_file_dialog_open(dlg, GTK_WINDOW(st->win), NULL, on_open_finish, st);
+	g_object_unref(dlg);
+}
+
+static int do_save_to(AppState *st, const char *path)
+{
+	if (!st->session || !st->session->backend)
+		return -1;
+	if (st->session->backend->export_file(st->session, path) != 0)
+		return -1;
+	g_free(st->path);
+	st->path = g_strdup(path);
+	cps_gtk_set_dirty(st, 0);
+	cps_gtk_set_status(st, "Saved %s", path);
+	return 0;
+}
+
+static void on_save_finish(GObject *src, GAsyncResult *res, gpointer data)
+{
+	AppState *st = data;
+	GError *err = NULL;
+	GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, &err);
+	char *path;
+
+	if (err) {
+		if (!g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
+			cps_gtk_toast(st, err->message);
+		g_error_free(err);
+		return;
+	}
+	path = g_file_get_path(file);
+	g_object_unref(file);
+	if (path) {
+		if (do_save_to(st, path) != 0)
+			cps_gtk_toast(st, "Save failed");
+		g_free(path);
+	}
+}
+
+static void action_save_as(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	GtkFileDialog *dlg;
+	(void)a;
+	(void)p;
+
+	if (!st->session) {
+		cps_gtk_toast(st, "Nothing to save");
+		return;
+	}
+	dlg = gtk_file_dialog_new();
+	gtk_file_dialog_set_title(dlg, "Save codeplug");
+	if (st->path)
+		gtk_file_dialog_set_initial_name(dlg, strrchr(st->path, '/')
+							       ? strrchr(st->path, '/') + 1
+							       : st->path);
+	else if (st->session->backend && strcmp(st->session->backend->id, "anytone") == 0)
+		gtk_file_dialog_set_initial_name(dlg, "codeplug.atcp");
+	else
+		gtk_file_dialog_set_initial_name(dlg, "codeplug.h3cp");
+	gtk_file_dialog_save(dlg, GTK_WINDOW(st->win), NULL, on_save_finish, st);
+	g_object_unref(dlg);
+}
+
+static void action_save(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	(void)a;
+	(void)p;
+
+	if (!st->session) {
+		cps_gtk_toast(st, "Nothing to save");
+		return;
+	}
+	if (st->path && st->path[0]) {
+		if (do_save_to(st, st->path) != 0)
+			cps_gtk_toast(st, "Save failed");
+		return;
+	}
+	action_save_as(a, p, data);
+}
+
+static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	char dev[128];
+	const struct cps_backend *b;
+	struct cps_session *s = NULL;
+	ProgressCtx pctx;
+	(void)a;
+	(void)p;
+
+	if (!confirm_discard(st))
+		return;
+
+	b = cps_backend_autodetect(dev, sizeof(dev));
+	if (!b) {
+		cps_gtk_toast(st, "No supported radio detected");
+		return;
+	}
+
+	session_close(st);
+	if (b->open(&s, dev) != 0) {
+		cps_gtk_toast(st, "Failed to open radio");
+		return;
+	}
+	st->session = s;
+	g_free(st->path);
+	st->path = NULL;
+
+	progress_begin(st, &pctx, "Reading…");
+	cps_gtk_set_status(st, "Reading from %s on %s…", b->id, dev);
+	if (b->read_all(s, progress_ui, &pctx) != 0) {
+		progress_end(st);
+		cps_gtk_toast(st, "Read failed");
+		session_close(st);
+		cps_gtk_refresh_all(st);
+		return;
+	}
+	progress_end(st);
+	cps_gtk_set_dirty(st, 0);
+	cps_gtk_refresh_all(st);
+	cps_gtk_set_status(st, "Read complete (%s on %s)", b->id, dev);
+}
+
+static int ask_force(AppState *st, const char *err)
+{
+	char *resp;
+	int ok;
+	char body[512];
+
+	snprintf(body, sizeof(body), "%s\n\nWrite anyway?", err);
+	resp = alert_choose_sync(st, "Write blocked", body, "cancel", "force",
+				 "Force write");
+	ok = resp && strcmp(resp, "force") == 0;
+	g_free(resp);
+	return ok;
+}
+
+static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	const struct cps_backend *b;
+	char err[320];
+	ProgressCtx pctx;
+	(void)a;
+	(void)p;
+
+	if (!st->session || !st->session->backend) {
+		cps_gtk_toast(st, "Nothing to write");
+		return;
+	}
+	b = st->session->backend;
+
+	if (st->session->fd < 0) {
+		if (!b->connect || b->connect(st->session, NULL) != 0) {
+			cps_gtk_toast(st, "No radio detected to write");
+			return;
+		}
+	}
+
+	if (b->write_allowed && b->write_allowed(st->session, err, sizeof(err)) != 0) {
+		if (!ask_force(st, err))
+			return;
+	}
+
+	progress_begin(st, &pctx, "Writing…");
+	cps_gtk_set_status(st, "Writing via %s…", b->id);
+	if (b->write_all(st->session, progress_ui, &pctx) != 0) {
+		progress_end(st);
+		cps_gtk_toast(st, "Write failed");
+		return;
+	}
+	progress_end(st);
+	cps_gtk_set_dirty(st, 0);
+	cps_gtk_set_status(st, "Write complete");
+	cps_gtk_toast(st, "Write complete");
+}
+
+static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	(void)a;
+	(void)p;
+	if (!confirm_discard(st))
+		return;
+	g_application_quit(G_APPLICATION(st->app));
+}
+
+static GtkWidget *header_button(const char *label, const char *action)
+{
+	GtkWidget *btn = gtk_button_new_with_label(label);
+	gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), action);
+	return btn;
+}
 
 static void on_activate(GtkApplication *app, gpointer user_data)
 {
-	(void)user_data;
+	AppState *st = user_data;
+	AdwToolbarView *tv;
+	AdwHeaderBar *hb;
+	AdwViewSwitcher *switcher;
+	GtkWidget *box, *content;
+	char detect_buf[256];
+	char detect_dev[128];
+	const struct cps_backend *auto_b;
 
-	AdwApplicationWindow *win =
-		ADW_APPLICATION_WINDOW(adw_application_window_new(app));
-	gtk_window_set_title(GTK_WINDOW(win), CPS_APP_NAME);
-	gtk_window_set_default_size(GTK_WINDOW(win), 960, 640);
+	const GActionEntry actions[] = {
+		{ "open", action_open, NULL, NULL, NULL, { 0 } },
+		{ "save", action_save, NULL, NULL, NULL, { 0 } },
+		{ "save_as", action_save_as, NULL, NULL, NULL, { 0 } },
+		{ "read", action_read, NULL, NULL, NULL, { 0 } },
+		{ "write", action_write, NULL, NULL, NULL, { 0 } },
+		{ "quit", action_quit, NULL, NULL, NULL, { 0 } },
+	};
+	g_action_map_add_action_entries(G_ACTION_MAP(app), actions,
+					G_N_ELEMENTS(actions), st);
 
-	AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
-	AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
+	st->win = ADW_APPLICATION_WINDOW(adw_application_window_new(app));
+	gtk_window_set_default_size(GTK_WINDOW(st->win), 1100, 720);
+	cps_gtk_set_dirty(st, 0);
+
+	st->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
+	tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
+	hb = ADW_HEADER_BAR(adw_header_bar_new());
+
+	adw_header_bar_pack_start(hb, header_button("Open", "app.open"));
+	adw_header_bar_pack_start(hb, header_button("Save", "app.save"));
+	adw_header_bar_pack_end(hb, header_button("Write", "app.write"));
+	adw_header_bar_pack_end(hb, header_button("Read", "app.read"));
+
+	st->stack = ADW_VIEW_STACK(adw_view_stack_new());
+	cps_gtk_channels_build(st);
+	cps_gtk_settings_build(st);
+	cps_gtk_bands_build(st);
+	cps_gtk_contacts_build(st);
+	cps_gtk_zones_build(st);
+	adw_view_stack_add_titled(st->stack, st->channels_host, "channels", "Channels");
+	adw_view_stack_add_titled(st->stack, st->settings_host, "settings", "Settings");
+	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Band plans");
+	adw_view_stack_add_titled(st->stack, st->contacts_host, "contacts", "Contacts");
+	adw_view_stack_add_titled(st->stack, st->zones_host, "zones", "Zones");
+
+	switcher = ADW_VIEW_SWITCHER(adw_view_switcher_new());
+	adw_view_switcher_set_stack(switcher, st->stack);
+	adw_view_switcher_set_policy(switcher, ADW_VIEW_SWITCHER_POLICY_WIDE);
+	adw_header_bar_set_title_widget(hb, GTK_WIDGET(switcher));
+
 	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
 
-	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-	gtk_widget_set_margin_top(box, 24);
-	gtk_widget_set_margin_bottom(box, 24);
-	gtk_widget_set_margin_start(box, 24);
-	gtk_widget_set_margin_end(box, 24);
-	gtk_widget_set_halign(box, GTK_ALIGN_CENTER);
-	gtk_widget_set_valign(box, GTK_ALIGN_CENTER);
+	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_margin_top(content, 12);
+	gtk_widget_set_margin_bottom(content, 12);
+	gtk_widget_set_margin_start(content, 16);
+	gtk_widget_set_margin_end(content, 16);
 
-	GtkWidget *title = gtk_label_new(NULL);
-	gtk_label_set_markup(GTK_LABEL(title),
-			     "<span size='xx-large' weight='bold'>" CPS_APP_NAME
-			     "</span>");
-	gtk_box_append(GTK_BOX(box), title);
+	st->progress_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	st->progress = GTK_PROGRESS_BAR(gtk_progress_bar_new());
+	gtk_box_append(GTK_BOX(st->progress_box), GTK_WIDGET(st->progress));
+	gtk_widget_set_visible(st->progress_box, FALSE);
+	gtk_box_append(GTK_BOX(content), st->progress_box);
 
-	GtkWidget *sub = gtk_label_new(
-		"Multi-radio CPS shell — backends registered below.\n"
-		"Full editors land as radio cores are ported.");
-	gtk_label_set_justify(GTK_LABEL(sub), GTK_JUSTIFY_CENTER);
-	gtk_box_append(GTK_BOX(box), sub);
+	gtk_widget_set_vexpand(GTK_WIDGET(st->stack), TRUE);
+	gtk_box_append(GTK_BOX(content), GTK_WIDGET(st->stack));
 
-	GString *list = g_string_new("");
-	for (const struct cps_backend *const *p = cps_backends(); *p; p++) {
-		g_string_append_printf(list, "• %s — %s\n", (*p)->id,
-				       (*p)->display_name);
-	}
-	GtkWidget *backends = gtk_label_new(list->str);
-	gtk_label_set_justify(GTK_LABEL(backends), GTK_JUSTIFY_LEFT);
-	gtk_box_append(GTK_BOX(box), backends);
-	g_string_free(list, TRUE);
+	box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_widget_set_margin_top(box, 8);
+	st->status = GTK_LABEL(gtk_label_new(""));
+	gtk_label_set_xalign(st->status, 0);
+	gtk_label_set_ellipsize(st->status, PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand(GTK_WIDGET(st->status), TRUE);
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(st->status));
+	gtk_box_append(GTK_BOX(content), box);
 
-	char status_buf[256];
-	char dev[128];
-	const struct cps_backend *auto_b = cps_backend_autodetect(dev, sizeof(dev));
+	adw_toolbar_view_set_content(tv, content);
+	adw_toast_overlay_set_child(st->toasts, GTK_WIDGET(tv));
+	adw_application_window_set_content(st->win, GTK_WIDGET(st->toasts));
+
+	auto_b = cps_backend_autodetect(detect_dev, sizeof(detect_dev));
 	if (auto_b)
-		snprintf(status_buf, sizeof(status_buf), "Detected: %s on %s",
-			 auto_b->id, dev);
+		snprintf(detect_buf, sizeof(detect_buf), "Detected %s on %s", auto_b->id,
+			 detect_dev);
 	else
-		snprintf(status_buf, sizeof(status_buf), "No radio detected");
-	GtkWidget *status = gtk_label_new(status_buf);
-	gtk_box_append(GTK_BOX(box), status);
+		snprintf(detect_buf, sizeof(detect_buf), "No radio detected");
+	cps_gtk_set_status(st, "%s", detect_buf);
 
-	adw_toolbar_view_set_content(tv, box);
-	adw_application_window_set_content(win, GTK_WIDGET(tv));
-	gtk_window_present(GTK_WINDOW(win));
+	gtk_window_present(GTK_WINDOW(st->win));
 }
 
 int cps_gtk_run(int argc, char **argv)
 {
-	AdwApplication *app =
-		adw_application_new("io.github.hardenedpenguin.CodeplugStudio",
-				    G_APPLICATION_DEFAULT_FLAGS);
-	g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
-	int status = g_application_run(G_APPLICATION(app), argc, argv);
-	g_object_unref(app);
+	AppState st;
+	int status;
+	char *av[1];
+
+	(void)argc;
+	memset(&st, 0, sizeof(st));
+	st.app = adw_application_new("io.github.hardenedpenguin.CodeplugStudio",
+				     G_APPLICATION_DEFAULT_FLAGS);
+	g_signal_connect(st.app, "activate", G_CALLBACK(on_activate), &st);
+	/* Drop CLI subcommand args — GApplication would treat "ui" as a file. */
+	av[0] = argv[0];
+	status = g_application_run(G_APPLICATION(st.app), 1, av);
+
+	session_close(&st);
+	g_free(st.path);
+	g_object_unref(st.app);
 	return status;
 }

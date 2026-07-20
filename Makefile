@@ -8,9 +8,23 @@ LIBS    ?= -lm -pthread
 BIN = codeplug-studio
 
 COMMON_SRCS = common/src/cps_util.c common/src/cps_serial.c common/src/cps_backends.c
-BACKEND_SRCS = backends/anytone/backend.c backends/nicfw/backend.c
+NICFW_SRCS = backends/nicfw/backend.c \
+	backends/nicfw/protocol.c \
+	backends/nicfw/eeprom.c \
+	backends/nicfw/codeplug.c \
+	backends/nicfw/settings.c \
+	backends/nicfw/json_io.c
+ANYTONE_SRCS = backends/anytone/backend.c \
+	backends/anytone/protocol.c \
+	backends/anytone/image.c \
+	backends/anytone/codeplug.c \
+	backends/anytone/util.c \
+	backends/anytone/schema.c \
+	backends/anytone/schema_catalog.c
+BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS)
 CLI_SRCS = ui/cli/main.c
-GTK_SRCS = ui/gtk/main.c
+GTK_SRCS = ui/gtk/main.c ui/gtk/channels.c ui/gtk/settings.c ui/gtk/bands.c \
+	ui/gtk/contacts.c ui/gtk/zones.c
 
 ADW_CFLAGS := $(shell pkg-config --cflags libadwaita-1 2>/dev/null)
 ADW_LIBS   := $(shell pkg-config --libs libadwaita-1 2>/dev/null)
@@ -24,12 +38,17 @@ endif
 
 OBJS = $(SRCS:.c=.o)
 
-.PHONY: all clean install uninstall
+.PHONY: all clean install uninstall deb lint
 
 all: $(BIN)
 
 $(BIN): $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+# Keep backend private headers scoped — both ship a codeplug.h.
+backends/nicfw/%.o: CPPFLAGS += -Ibackends/nicfw/include
+backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
+ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -46,8 +65,20 @@ install: $(BIN)
 	install -d $(DESTDIR)$(PREFIX)/lib/udev/rules.d
 	install -m 644 udev/99-codeplug-studio.rules \
 		$(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
+	install -d $(DESTDIR)$(PREFIX)/share/codeplug-studio/schema/anytone
+	install -m 644 backends/anytone/schema/*.json \
+		$(DESTDIR)$(PREFIX)/share/codeplug-studio/schema/anytone/
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN)
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/codeplug-studio.desktop
 	rm -f $(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
+	rm -rf $(DESTDIR)$(PREFIX)/share/codeplug-studio
+
+deb:
+	fakeroot dpkg-buildpackage -b -us -uc
+
+lint: deb
+	lintian --fail-on error \
+		--suppress-tags bad-distribution-in-changes-file \
+		../*.changes ../codeplug-studio_*.deb ../anytone_*.deb ../nicfw_*.deb

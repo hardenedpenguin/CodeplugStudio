@@ -2,8 +2,7 @@
 Type=Application
 Name=Codeplug Studio
 Comment=Program Anytone, nicFW, and other supported ham radios
-Exec=codeplug-studio
-Icon=codeplug-studio
+Exec=codeplug-studio ui
 Terminal=false
 Categories=HamRadio;Utility;
 Keywords=dmr;anytone;nicfw;codeplug;cps;ham;

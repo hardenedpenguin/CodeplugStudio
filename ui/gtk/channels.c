@@ -1,0 +1,394 @@
+#include "app.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const char *mod_name(AppState *st, int m)
+{
+	if (cps_gtk_is_anytone(st)) {
+		static const char *names[] = { "Analog", "Digital", "MixA", "MixD" };
+		if (m >= 0 && m <= 3)
+			return names[m];
+	} else {
+		static const char *names[] = { "Auto", "FM", "AM", "USB" };
+		if (m >= 0 && m <= 3)
+			return names[m];
+	}
+	return "?";
+}
+
+static void format_mhz(uint32_t hz, char *buf, size_t n)
+{
+	snprintf(buf, n, "%.5f", hz / 1000000.0);
+}
+
+static void format_tone(uint16_t word, char *buf, size_t n)
+{
+	if (word == 0) {
+		snprintf(buf, n, "off");
+		return;
+	}
+	if (word <= 3000) {
+		snprintf(buf, n, "%u.%u", word / 10, word % 10);
+		return;
+	}
+	if (word & 0x8000u) {
+		snprintf(buf, n, "DCS %03u %s", word & 0x1ffu,
+			 (word & 0x4000u) ? "I" : "N");
+		return;
+	}
+	snprintf(buf, n, "0x%04x", word);
+}
+
+typedef struct {
+	AppState *st;
+	struct cps_channel ch;
+	GtkWindow *dialog;
+	GtkEntry *name;
+	GtkEntry *rx;
+	GtkEntry *tx;
+	GtkEntry *rx_tone;
+	GtkEntry *tx_tone;
+	GtkWidget *power_w;
+	GtkEntry *groups;
+	GtkDropDown *mod;
+	GtkDropDown *bw;
+	int is_anytone;
+} EditCtx;
+
+static uint32_t parse_mhz(const char *s)
+{
+	double mhz = 0;
+	if (!s || !*s)
+		return 0;
+	if (sscanf(s, "%lf", &mhz) != 1)
+		return 0;
+	if (mhz < 0)
+		return 0;
+	return (uint32_t)(mhz * 1000000.0 + 0.5);
+}
+
+static uint16_t parse_tone(const char *s)
+{
+	unsigned whole = 0, frac = 0, code = 0;
+	char pol = 'N';
+
+	if (!s || !*s || strcmp(s, "off") == 0)
+		return 0;
+	if (sscanf(s, "DCS %u %c", &code, &pol) == 2 ||
+	    sscanf(s, "dcs %u %c", &code, &pol) == 2) {
+		uint16_t w = (uint16_t)(0x8000u | (code & 0x1ffu));
+		if (pol == 'I' || pol == 'i')
+			w |= 0x4000u;
+		return w;
+	}
+	if (sscanf(s, "%u.%u", &whole, &frac) == 2)
+		return (uint16_t)(whole * 10u + (frac % 10u));
+	if (sscanf(s, "%u", &whole) == 1)
+		return (uint16_t)whole;
+	return 0;
+}
+
+static void on_edit_save(GtkButton *btn, gpointer data)
+{
+	EditCtx *ctx = data;
+	AppState *st = ctx->st;
+	struct cps_channel ch = ctx->ch;
+	const struct cps_backend *b;
+	(void)btn;
+
+	if (!st->session || !st->session->backend || !st->session->backend->put_channel)
+		return;
+	b = st->session->backend;
+
+	snprintf(ch.name, sizeof(ch.name), "%s", gtk_editable_get_text(GTK_EDITABLE(ctx->name)));
+	ch.rx_hz = parse_mhz(gtk_editable_get_text(GTK_EDITABLE(ctx->rx)));
+	ch.tx_hz = parse_mhz(gtk_editable_get_text(GTK_EDITABLE(ctx->tx)));
+	ch.rx_tone = parse_tone(gtk_editable_get_text(GTK_EDITABLE(ctx->rx_tone)));
+	ch.tx_tone = parse_tone(gtk_editable_get_text(GTK_EDITABLE(ctx->tx_tone)));
+	if (ctx->is_anytone) {
+		ch.tx_power = (uint8_t)gtk_drop_down_get_selected(GTK_DROP_DOWN(ctx->power_w));
+	} else {
+		unsigned p = 0;
+		sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->power_w)), "%u", &p);
+		ch.tx_power = (uint8_t)p;
+	}
+	if (ctx->groups)
+		snprintf(ch.groups, sizeof(ch.groups), "%s",
+			 gtk_editable_get_text(GTK_EDITABLE(ctx->groups)));
+	ch.modulation = (int)gtk_drop_down_get_selected(ctx->mod);
+	ch.bandwidth = (int)gtk_drop_down_get_selected(ctx->bw);
+	ch.empty = 0;
+
+	if (b->put_channel(st->session, &ch) != 0) {
+		cps_gtk_toast(st, "Failed to save channel");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	gtk_window_destroy(ctx->dialog);
+	cps_gtk_channels_reload(st);
+	cps_gtk_set_status(st, "Updated CH%03d", ch.number);
+}
+
+static void free_edit_ctx(gpointer data, GObject *obj)
+{
+	(void)obj;
+	g_free(data);
+}
+
+static void open_edit_dialog(AppState *st, const struct cps_channel *ch, int is_new)
+{
+	EditCtx *ctx = g_malloc0(sizeof(*ctx));
+	GtkWidget *dialog, *content, *grid;
+	char title[64], buf[64];
+	int row = 0;
+	int anytone = cps_gtk_is_anytone(st);
+
+	ctx->st = st;
+	ctx->ch = *ch;
+	ctx->is_anytone = anytone;
+
+	snprintf(title, sizeof(title), "%s CH%03d", is_new ? "Add" : "Edit", ch->number);
+	dialog = gtk_window_new();
+	ctx->dialog = GTK_WINDOW(dialog);
+	gtk_window_set_title(GTK_WINDOW(dialog), title);
+	gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(st->win));
+	gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+	gtk_window_set_default_size(GTK_WINDOW(dialog), 420, -1);
+	g_object_weak_ref(G_OBJECT(dialog), free_edit_ctx, ctx);
+
+	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	gtk_widget_set_margin_top(content, 16);
+	gtk_widget_set_margin_bottom(content, 16);
+	gtk_widget_set_margin_start(content, 16);
+	gtk_widget_set_margin_end(content, 16);
+	gtk_window_set_child(GTK_WINDOW(dialog), content);
+
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+	gtk_box_append(GTK_BOX(content), grid);
+
+#define ADD_ROW(label, widget)                                                 \
+	do {                                                                   \
+		GtkWidget *_l = gtk_label_new(label);                          \
+		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
+		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
+		gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);         \
+		row++;                                                         \
+	} while (0)
+
+	ctx->name = GTK_ENTRY(gtk_entry_new());
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), ch->name);
+	gtk_entry_set_max_length(ctx->name, anytone ? 16 : 12);
+	ADD_ROW("Name", GTK_WIDGET(ctx->name));
+
+	ctx->rx = GTK_ENTRY(gtk_entry_new());
+	format_mhz(ch->rx_hz, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->rx), buf);
+	ADD_ROW("RX MHz", GTK_WIDGET(ctx->rx));
+
+	ctx->tx = GTK_ENTRY(gtk_entry_new());
+	format_mhz(ch->tx_hz, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->tx), buf);
+	ADD_ROW("TX MHz", GTK_WIDGET(ctx->tx));
+
+	ctx->rx_tone = GTK_ENTRY(gtk_entry_new());
+	format_tone(ch->rx_tone, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->rx_tone), buf);
+	ADD_ROW("RX tone", GTK_WIDGET(ctx->rx_tone));
+
+	ctx->tx_tone = GTK_ENTRY(gtk_entry_new());
+	format_tone(ch->tx_tone, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->tx_tone), buf);
+	ADD_ROW("TX tone", GTK_WIDGET(ctx->tx_tone));
+
+	if (anytone) {
+		ctx->power_w = gtk_drop_down_new_from_strings(
+			(const char *[]){ "Low", "Mid", "High", "Turbo", NULL });
+		gtk_drop_down_set_selected(GTK_DROP_DOWN(ctx->power_w),
+					   (guint)CLAMP(ch->tx_power, 0, 3));
+		ADD_ROW("Power", ctx->power_w);
+		ctx->mod = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
+			"Analog", "Digital", "Mixed Analog", "Mixed Digital", NULL }));
+	} else {
+		ctx->power_w = GTK_WIDGET(gtk_entry_new());
+		snprintf(buf, sizeof(buf), "%u", ch->tx_power);
+		gtk_editable_set_text(GTK_EDITABLE(ctx->power_w), buf);
+		ADD_ROW("Power", ctx->power_w);
+		ctx->groups = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_text(GTK_EDITABLE(ctx->groups), ch->groups);
+		gtk_entry_set_max_length(ctx->groups, 4);
+		ADD_ROW("Groups", GTK_WIDGET(ctx->groups));
+		ctx->mod = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "Auto", "FM", "AM", "USB", NULL }));
+	}
+	gtk_drop_down_set_selected(ctx->mod, (guint)CLAMP(ch->modulation, 0, 3));
+	ADD_ROW("Mode", GTK_WIDGET(ctx->mod));
+
+	ctx->bw = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+		(const char *[]){ "Wide", "Narrow", NULL }));
+	gtk_drop_down_set_selected(ctx->bw, ch->bandwidth ? 1 : 0);
+	ADD_ROW("Bandwidth", GTK_WIDGET(ctx->bw));
+#undef ADD_ROW
+
+	GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_widget_set_halign(actions, GTK_ALIGN_END);
+	GtkWidget *cancel = gtk_button_new_with_label("Cancel");
+	GtkWidget *save = gtk_button_new_with_label("Save");
+	gtk_widget_add_css_class(save, "suggested-action");
+	g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy),
+				 dialog);
+	g_signal_connect(save, "clicked", G_CALLBACK(on_edit_save), ctx);
+	gtk_box_append(GTK_BOX(actions), cancel);
+	gtk_box_append(GTK_BOX(actions), save);
+	gtk_box_append(GTK_BOX(content), actions);
+
+	gtk_window_present(GTK_WINDOW(dialog));
+}
+
+static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+{
+	AppState *st = data;
+	struct cps_channel *ch;
+	(void)box;
+	if (!row)
+		return;
+	ch = g_object_get_data(G_OBJECT(row), "channel");
+	if (ch)
+		open_edit_dialog(st, ch, 0);
+}
+
+static void on_add_channel(GtkButton *btn, gpointer data)
+{
+	AppState *st = data;
+	struct cps_channel *list;
+	struct cps_channel ch;
+	int n, num = 1, max_ch;
+	int *used;
+	(void)btn;
+
+	if (!st->session || !st->session->backend || !st->session->backend->list_channels)
+		return;
+
+	max_ch = cps_gtk_is_anytone(st) ? 4000 : 198;
+	list = g_new0(struct cps_channel, (gsize)max_ch);
+	used = g_new0(int, (gsize)max_ch + 1);
+	n = st->session->backend->list_channels(st->session, list, (size_t)max_ch);
+	if (n < 0)
+		n = 0;
+	for (int i = 0; i < n; i++) {
+		if (list[i].number >= 1 && list[i].number <= max_ch)
+			used[list[i].number] = 1;
+	}
+	while (num <= max_ch && used[num])
+		num++;
+	g_free(list);
+	g_free(used);
+	if (num > max_ch) {
+		cps_gtk_toast(st, "No free channel slots");
+		return;
+	}
+
+	memset(&ch, 0, sizeof(ch));
+	ch.number = num;
+	snprintf(ch.name, sizeof(ch.name), "CH%03d", num);
+	ch.rx_hz = 146520000;
+	ch.tx_hz = 146520000;
+	ch.modulation = cps_gtk_is_anytone(st) ? 0 : 1;
+	ch.tx_power = cps_gtk_is_anytone(st) ? 2 : 75;
+	open_edit_dialog(st, &ch, 1);
+}
+
+void cps_gtk_channels_reload(AppState *st)
+{
+	GtkWidget *child;
+	GtkWidget *scroller, *list, *toolbar, *add, *empty;
+	struct cps_channel *channels;
+	int n = 0, cap;
+
+	while ((child = gtk_widget_get_first_child(st->channels_host)) != NULL)
+		gtk_box_remove(GTK_BOX(st->channels_host), child);
+
+	if (!st->session || !st->session->backend || !st->session->backend->list_channels) {
+		empty = gtk_label_new("Open a codeplug or read from a radio to begin.");
+		gtk_label_set_justify(GTK_LABEL(empty), GTK_JUSTIFY_CENTER);
+		gtk_widget_set_vexpand(empty, TRUE);
+		gtk_box_append(GTK_BOX(st->channels_host), empty);
+		return;
+	}
+
+	cap = cps_gtk_is_anytone(st) ? 4000 : 256;
+	channels = g_new0(struct cps_channel, (gsize)cap);
+	n = st->session->backend->list_channels(st->session, channels, (size_t)cap);
+	if (n < 0) {
+		g_free(channels);
+		empty = gtk_label_new("No codeplug loaded yet.");
+		gtk_widget_set_vexpand(empty, TRUE);
+		gtk_box_append(GTK_BOX(st->channels_host), empty);
+		return;
+	}
+
+	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_widget_set_margin_bottom(toolbar, 8);
+	add = gtk_button_new_with_label("Add channel");
+	gtk_widget_add_css_class(add, "suggested-action");
+	g_signal_connect(add, "clicked", G_CALLBACK(on_add_channel), st);
+	gtk_box_append(GTK_BOX(toolbar), add);
+	{
+		char summary[64];
+		snprintf(summary, sizeof(summary), "%d channel%s", n, n == 1 ? "" : "s");
+		gtk_box_append(GTK_BOX(toolbar), gtk_label_new(summary));
+	}
+	gtk_box_append(GTK_BOX(st->channels_host), toolbar);
+
+	scroller = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_widget_set_hexpand(scroller, TRUE);
+	list = gtk_list_box_new();
+	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
+	gtk_widget_add_css_class(list, "boxed-list");
+	g_signal_connect(list, "row-activated", G_CALLBACK(on_row_activated), st);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+
+	for (int i = 0; i < n; i++) {
+		struct cps_channel *copy = g_memdup2(&channels[i], sizeof(channels[i]));
+		char rx[32], tx[32], rxt[24], txt[24], line[192];
+		GtkWidget *row, *label;
+
+		format_mhz(channels[i].rx_hz, rx, sizeof(rx));
+		format_mhz(channels[i].tx_hz, tx, sizeof(tx));
+		format_tone(channels[i].rx_tone, rxt, sizeof(rxt));
+		format_tone(channels[i].tx_tone, txt, sizeof(txt));
+		snprintf(line, sizeof(line),
+			 "CH%03d  %-12s  RX %s  TX %s  %s/%s  tone %s/%s",
+			 channels[i].number, channels[i].name, rx, tx,
+			 mod_name(st, channels[i].modulation),
+			 channels[i].bandwidth ? "N" : "W", rxt, txt);
+
+		row = gtk_list_box_row_new();
+		label = gtk_label_new(line);
+		gtk_label_set_xalign(GTK_LABEL(label), 0);
+		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		g_object_set_data_full(G_OBJECT(row), "channel", copy, g_free);
+		gtk_list_box_append(GTK_LIST_BOX(list), row);
+	}
+	g_free(channels);
+
+	if (n == 0) {
+		empty = gtk_label_new("No programmed channels — click Add channel.");
+		gtk_widget_set_margin_top(empty, 24);
+		gtk_box_append(GTK_BOX(st->channels_host), empty);
+	}
+
+	gtk_box_append(GTK_BOX(st->channels_host), scroller);
+}
+
+void cps_gtk_channels_build(AppState *st)
+{
+	st->channels_host = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(st->channels_host, TRUE);
+	gtk_widget_set_vexpand(st->channels_host, TRUE);
+	cps_gtk_channels_reload(st);
+}

@@ -1,0 +1,204 @@
+#include "app.h"
+
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+	AppState *st;
+	struct cps_band_plan plan;
+	GtkWindow *dialog;
+	GtkEntry *start;
+	GtkEntry *end;
+	GtkSpinButton *power;
+	GtkCheckButton *tx;
+	GtkCheckButton *wrap;
+} BandEdit;
+
+static void format_mhz(uint32_t hz, char *buf, size_t n)
+{
+	snprintf(buf, n, "%.5f", hz / 1000000.0);
+}
+
+static uint32_t parse_mhz(const char *s)
+{
+	double mhz = 0;
+	if (!s || !*s || sscanf(s, "%lf", &mhz) != 1 || mhz < 0)
+		return 0;
+	return (uint32_t)(mhz * 1000000.0 + 0.5);
+}
+
+static void on_band_save(GtkButton *btn, gpointer data)
+{
+	BandEdit *ctx = data;
+	struct cps_band_plan p = ctx->plan;
+	(void)btn;
+
+	p.start_hz = parse_mhz(gtk_editable_get_text(GTK_EDITABLE(ctx->start)));
+	p.end_hz = parse_mhz(gtk_editable_get_text(GTK_EDITABLE(ctx->end)));
+	p.max_power = (uint8_t)gtk_spin_button_get_value_as_int(ctx->power);
+	p.tx_allowed = gtk_check_button_get_active(ctx->tx) ? 1 : 0;
+	p.wrap = gtk_check_button_get_active(ctx->wrap) ? 1 : 0;
+	p.empty = (p.start_hz == 0 && p.end_hz == 0);
+
+	if (!ctx->st->session->backend->put_band_plan ||
+	    ctx->st->session->backend->put_band_plan(ctx->st->session, &p) != 0) {
+		cps_gtk_toast(ctx->st, "Failed to save band plan");
+		return;
+	}
+	cps_gtk_set_dirty(ctx->st, 1);
+	gtk_window_destroy(ctx->dialog);
+	cps_gtk_bands_reload(ctx->st);
+}
+
+static void free_band_edit(gpointer data, GObject *obj)
+{
+	(void)obj;
+	g_free(data);
+}
+
+static void open_band_dialog(AppState *st, const struct cps_band_plan *plan)
+{
+	BandEdit *ctx = g_malloc0(sizeof(*ctx));
+	GtkWidget *dialog, *box, *grid;
+	char title[48], buf[32];
+	int row = 0;
+
+	ctx->st = st;
+	ctx->plan = *plan;
+	snprintf(title, sizeof(title), "Band plan %d", plan->index);
+	dialog = gtk_window_new();
+	ctx->dialog = GTK_WINDOW(dialog);
+	gtk_window_set_title(GTK_WINDOW(dialog), title);
+	gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(st->win));
+	gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+	g_object_weak_ref(G_OBJECT(dialog), free_band_edit, ctx);
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	gtk_widget_set_margin_top(box, 16);
+	gtk_widget_set_margin_bottom(box, 16);
+	gtk_widget_set_margin_start(box, 16);
+	gtk_widget_set_margin_end(box, 16);
+	gtk_window_set_child(GTK_WINDOW(dialog), box);
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+	gtk_box_append(GTK_BOX(box), grid);
+
+#define ROW(l, w)                                                              \
+	do {                                                                   \
+		GtkWidget *_l = gtk_label_new(l);                              \
+		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
+		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
+		gtk_grid_attach(GTK_GRID(grid), w, 1, row, 1, 1);             \
+		row++;                                                         \
+	} while (0)
+
+	ctx->start = GTK_ENTRY(gtk_entry_new());
+	format_mhz(plan->start_hz, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->start), buf);
+	ROW("Start MHz", GTK_WIDGET(ctx->start));
+	ctx->end = GTK_ENTRY(gtk_entry_new());
+	format_mhz(plan->end_hz, buf, sizeof(buf));
+	gtk_editable_set_text(GTK_EDITABLE(ctx->end), buf);
+	ROW("End MHz", GTK_WIDGET(ctx->end));
+	ctx->power = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 255, 1));
+	gtk_spin_button_set_value(ctx->power, plan->max_power);
+	ROW("Max power", GTK_WIDGET(ctx->power));
+	ctx->tx = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("TX allowed"));
+	gtk_check_button_set_active(ctx->tx, plan->tx_allowed);
+	ROW("", GTK_WIDGET(ctx->tx));
+	ctx->wrap = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Wrap"));
+	gtk_check_button_set_active(ctx->wrap, plan->wrap);
+	ROW("", GTK_WIDGET(ctx->wrap));
+#undef ROW
+
+	GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	GtkWidget *cancel = gtk_button_new_with_label("Cancel");
+	GtkWidget *save = gtk_button_new_with_label("Save");
+	gtk_widget_set_halign(actions, GTK_ALIGN_END);
+	gtk_widget_add_css_class(save, "suggested-action");
+	g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy),
+				 dialog);
+	g_signal_connect(save, "clicked", G_CALLBACK(on_band_save), ctx);
+	gtk_box_append(GTK_BOX(actions), cancel);
+	gtk_box_append(GTK_BOX(actions), save);
+	gtk_box_append(GTK_BOX(box), actions);
+	gtk_window_present(GTK_WINDOW(dialog));
+}
+
+static void on_band_row(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+{
+	AppState *st = data;
+	struct cps_band_plan *p;
+	(void)box;
+	if (!row)
+		return;
+	p = g_object_get_data(G_OBJECT(row), "plan");
+	if (p)
+		open_band_dialog(st, p);
+}
+
+void cps_gtk_bands_reload(AppState *st)
+{
+	GtkWidget *child, *scroller, *list, *empty;
+	struct cps_band_plan plans[32];
+	int n;
+
+	while ((child = gtk_widget_get_first_child(st->bands_host)) != NULL)
+		gtk_box_remove(GTK_BOX(st->bands_host), child);
+
+	if (!st->session || !st->session->backend || !st->session->backend->list_band_plans) {
+		gtk_box_append(GTK_BOX(st->bands_host),
+			       gtk_label_new("Band plans are available for nicFW codeplugs."));
+		return;
+	}
+	n = st->session->backend->list_band_plans(st->session, plans, 32);
+	if (n < 0) {
+		gtk_box_append(GTK_BOX(st->bands_host),
+			       gtk_label_new("Could not load band plans."));
+		return;
+	}
+
+	scroller = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(scroller, TRUE);
+	list = gtk_list_box_new();
+	gtk_widget_add_css_class(list, "boxed-list");
+	g_signal_connect(list, "row-activated", G_CALLBACK(on_band_row), st);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+
+	for (int i = 0; i < n; i++) {
+		struct cps_band_plan *copy = g_memdup2(&plans[i], sizeof(plans[i]));
+		char line[128], a[32], b[32];
+		GtkWidget *row, *label;
+
+		if (plans[i].empty)
+			snprintf(line, sizeof(line), "#%02d  (empty)", plans[i].index);
+		else {
+			format_mhz(plans[i].start_hz, a, sizeof(a));
+			format_mhz(plans[i].end_hz, b, sizeof(b));
+			snprintf(line, sizeof(line), "#%02d  %s – %s  pwr %u  %s%s",
+				 plans[i].index, a, b, plans[i].max_power,
+				 plans[i].tx_allowed ? "TX " : "RX-only ",
+				 plans[i].wrap ? "wrap" : "");
+		}
+		row = gtk_list_box_row_new();
+		label = gtk_label_new(line);
+		gtk_label_set_xalign(GTK_LABEL(label), 0);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		g_object_set_data_full(G_OBJECT(row), "plan", copy, g_free);
+		gtk_list_box_append(GTK_LIST_BOX(list), row);
+	}
+	if (n == 0) {
+		empty = gtk_label_new("No band plans.");
+		gtk_box_append(GTK_BOX(st->bands_host), empty);
+	}
+	gtk_box_append(GTK_BOX(st->bands_host), scroller);
+}
+
+void cps_gtk_bands_build(AppState *st)
+{
+	st->bands_host = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(st->bands_host, TRUE);
+	gtk_widget_set_vexpand(st->bands_host, TRUE);
+	cps_gtk_bands_reload(st);
+}

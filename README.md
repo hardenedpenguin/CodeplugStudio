@@ -12,7 +12,10 @@ More firmwares will plug in as backends become available.
 
 ## Status
 
-**Greenfield monorepo.** Radio logic will migrate from:
+**Both radio cores are live.** GTK has Open/Save/Read/Write plus capability pages:
+Channels (both), Settings & Band plans (nicFW), Contacts & Zones (AnyTone).
+Debian packages (`make deb` / `make lint`) and GitHub CI workflows are ready;
+create the GitHub remote to enable CI. Migrated from:
 
 - [AnyTone_CPS](https://github.com/hardenedpenguin/AnyTone_CPS)
 - [NicFW_CPS](https://github.com/hardenedpenguin/NicFW_CPS)
@@ -56,11 +59,27 @@ sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev
 make
 ./codeplug-studio backends
 ./codeplug-studio detect
+./codeplug-studio dump -o backup.h3cp          # nicFW
+./codeplug-studio dump -o backup.atcp          # AnyTone
+./codeplug-studio export -i backup.h3cp -o nicfw.json
+./codeplug-studio export -i backup.atcp -o anytone.json
+./codeplug-studio restore -i backup.h3cp       # refuses blank PA tables unless --force
+./codeplug-studio restore -i backup.atcp       # refuses model mismatch unless --force
 ./codeplug-studio ui
 ```
 
 Needs `libgtk-4-dev` and `libadwaita-1-dev` for the desktop UI. Without them,
 the CLI still builds; `ui` reports that GTK was not linked.
+
+### Debian package
+
+```bash
+sudo apt install debhelper fakeroot lintian pkg-config libgtk-4-dev libadwaita-1-dev
+make lint   # builds .deb under .. and runs lintian
+```
+
+Produces `codeplug-studio`, plus transitional `anytone` and `nicfw` metapackages
+that depend on `codeplug-studio`.
 
 ## License
 

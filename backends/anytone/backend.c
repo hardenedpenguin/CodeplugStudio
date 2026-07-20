@@ -2,17 +2,53 @@
 #include "cps_serial.h"
 #include "cps_util.h"
 
+#include "codeplug.h"
+#include "image.h"
+#include "protocol.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 const struct cps_backend cps_backend_anytone;
+
+struct at_priv {
+	struct at_image image;
+	int have_image;
+	unsigned chunk_size;
+	char radio_model[8]; /* last identify, for write_allowed */
+};
 
 /* Anytone USB CDC ACM IDs (from qdmr / AnyTone_CPS). */
 static const struct cps_usb_id at_ids[] = {
 	{ 0x28e9, 0x018a }, /* GD32 handhelds */
 	{ 0x2e3c, 0x5740 }, /* STM32 / some D578 */
 };
+
+static struct at_priv *at_priv(struct cps_session *s)
+{
+	return s ? (struct at_priv *)s->priv : NULL;
+}
+
+static int path_is_json(const char *path)
+{
+	size_t n;
+	if (!path)
+		return 0;
+	n = strlen(path);
+	return n >= 5 && strcasecmp(path + n - 5, ".json") == 0;
+}
+
+static int with_program_mode(int fd, int (*fn)(int fd, void *ctx), void *ctx)
+{
+	if (at_enter_program(fd) != 0)
+		return -1;
+	int rc = fn(fd, ctx);
+	if (at_leave_program(fd) != 0 && rc == 0)
+		rc = -1;
+	return rc;
+}
 
 static int at_probe(char *dev_out, size_t dev_out_sz)
 {
@@ -29,22 +65,39 @@ static int at_probe(char *dev_out, size_t dev_out_sz)
 static int at_open(struct cps_session **out, const char *device)
 {
 	char path[128];
-	if (!device || !device[0]) {
-		if (at_probe(path, sizeof(path)) != 0)
+	int offline = 0;
+	int fd = -1;
+
+	if (device && strcmp(device, "-") == 0)
+		offline = 1;
+
+	if (!offline) {
+		if (!device || !device[0]) {
+			if (at_probe(path, sizeof(path)) != 0)
+				return -1;
+			device = path;
+		}
+		/* Baud ignored on ACM; 115200 matches AnyTone_CPS. */
+		fd = cps_serial_open(device, 115200);
+		if (fd < 0)
 			return -1;
-		device = path;
 	}
-	/* Baud ignored on ACM; 115200 matches AnyTone_CPS. */
-	int fd = cps_serial_open(device, 115200);
-	if (fd < 0)
-		return -1;
+
 	struct cps_session *s = calloc(1, sizeof(*s));
-	if (!s) {
-		cps_serial_close(fd);
+	struct at_priv *priv = calloc(1, sizeof(*priv));
+	if (!s || !priv) {
+		free(s);
+		free(priv);
+		if (fd >= 0)
+			cps_serial_close(fd);
 		return -1;
 	}
+
+	at_image_init(&priv->image);
+	priv->chunk_size = AT_READ_CHUNK_MAX;
 	s->backend = &cps_backend_anytone;
 	s->fd = fd;
+	s->priv = priv;
 	*out = s;
 	return 0;
 }
@@ -53,46 +106,507 @@ static void at_close(struct cps_session *s)
 {
 	if (!s)
 		return;
-	cps_serial_close(s->fd);
-	free(s->priv);
+	if (s->fd >= 0)
+		cps_serial_close(s->fd);
+	if (s->priv) {
+		struct at_priv *priv = at_priv(s);
+		at_image_free(&priv->image);
+		free(priv);
+	}
 	free(s);
 }
 
-static int at_identify(struct cps_session *s, struct cps_identity *id)
+static int at_connect(struct cps_session *s, const char *device)
 {
-	(void)s;
-	if (!id)
+	char path[128];
+
+	if (!s)
 		return -1;
+	if (!device || !device[0]) {
+		if (at_probe(path, sizeof(path)) != 0)
+			return -1;
+		device = path;
+	}
+	if (s->fd >= 0) {
+		cps_serial_close(s->fd);
+		s->fd = -1;
+	}
+	s->fd = cps_serial_open(device, 115200);
+	return s->fd < 0 ? -1 : 0;
+}
+
+struct at_id_ctx {
+	struct at_radio_info info;
+};
+
+static int do_identify(int fd, void *ctx)
+{
+	struct at_id_ctx *c = ctx;
+	return at_identify(fd, &c->info);
+}
+
+static int at_identify_session(struct cps_session *s, struct cps_identity *id)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_id_ctx ctx;
+
+	if (!s || !id)
+		return -1;
+
 	memset(id, 0, sizeof(*id));
 	snprintf(id->vendor, sizeof(id->vendor), "Anytone");
-	snprintf(id->model, sizeof(id->model), "(pending)");
-	snprintf(id->firmware, sizeof(id->firmware), "%s", "");
 	snprintf(id->backend_id, sizeof(id->backend_id), "anytone");
-	/* Full PROGRAM/Identify wire protocol lands with the ported core. */
+
+	if (s->fd < 0) {
+		if (priv && priv->have_image) {
+			snprintf(id->model, sizeof(id->model), "%s", priv->image.model);
+			snprintf(id->firmware, sizeof(id->firmware), "%s",
+				 priv->image.fw_version);
+			return 0;
+		}
+		snprintf(id->model, sizeof(id->model), "(offline)");
+		return 0;
+	}
+
+	if (with_program_mode(s->fd, do_identify, &ctx) != 0)
+		return -1;
+
+	if (priv)
+		snprintf(priv->radio_model, sizeof(priv->radio_model), "%s", ctx.info.model);
+
+	snprintf(id->model, sizeof(id->model), "%s", ctx.info.model);
+	snprintf(id->firmware, sizeof(id->firmware), "%s", ctx.info.version);
 	return 0;
 }
 
-static int at_nyi(struct cps_session *s, cps_progress_fn cb, void *ud)
+struct at_progress_ctx {
+	cps_progress_fn cb;
+	void *ud;
+};
+
+static void at_progress_adapt(uint64_t done, uint64_t total, void *ud)
 {
-	(void)s;
-	(void)cb;
-	(void)ud;
-	return -1;
+	struct at_progress_ctx *p = ud;
+	if (p && p->cb)
+		p->cb((unsigned long)done, (unsigned long)total, "memory", p->ud);
 }
 
-static int at_file_nyi(struct cps_session *s, const char *path)
+struct at_dump_ctx {
+	struct at_priv *priv;
+	cps_progress_fn cb;
+	void *ud;
+};
+
+static int do_dump(int fd, void *ctx)
 {
-	(void)s;
-	(void)path;
-	return -1;
+	struct at_dump_ctx *c = ctx;
+	struct at_radio_info info;
+	struct at_progress_ctx pctx = { .cb = c->cb, .ud = c->ud };
+	size_t nreg = 0;
+	const struct at_region *regs;
+
+	if (at_identify(fd, &info) != 0)
+		return -1;
+
+	regs = at_regions_for_model(info.model, &nreg);
+	if (!regs || nreg == 0)
+		return -1;
+
+	at_image_free(&c->priv->image);
+	at_image_init(&c->priv->image);
+	memcpy(c->priv->image.model, info.model, sizeof(c->priv->image.model));
+	memcpy(c->priv->image.fw_version, info.version,
+	       sizeof(c->priv->image.fw_version));
+	c->priv->image.bands = info.bands;
+	snprintf(c->priv->radio_model, sizeof(c->priv->radio_model), "%s", info.model);
+
+	if (at_dump_regions(fd, regs, nreg, &c->priv->image, c->priv->chunk_size,
+			    at_progress_adapt, &pctx) != 0)
+		return -1;
+
+	c->priv->have_image = 1;
+	return 0;
+}
+
+static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_dump_ctx ctx;
+
+	if (!s || !priv || s->fd < 0)
+		return -1;
+
+	ctx.priv = priv;
+	ctx.cb = cb;
+	ctx.ud = ud;
+	return with_program_mode(s->fd, do_dump, &ctx);
 }
 
 static int at_write_allowed(struct cps_session *s, char *err, size_t err_sz)
 {
-	(void)s;
-	if (err && err_sz)
-		snprintf(err, err_sz, "anytone write not implemented yet");
-	return -1;
+	struct at_priv *priv = at_priv(s);
+	struct at_id_ctx ctx;
+
+	if (!priv || !priv->have_image) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "no ATCP image loaded");
+		return -1;
+	}
+	if (priv->image.nseg == 0) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "ATCP image has no segments");
+		return -1;
+	}
+	if (s->fd < 0) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "no radio device open");
+		return -1;
+	}
+
+	if (with_program_mode(s->fd, do_identify, &ctx) != 0) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "identify failed during write check");
+		return -1;
+	}
+	snprintf(priv->radio_model, sizeof(priv->radio_model), "%s", ctx.info.model);
+
+	if (strcmp(ctx.info.model, priv->image.model) != 0) {
+		if (err && err_sz) {
+			snprintf(err, err_sz,
+				 "model mismatch: radio=%s image=%s (use --force to override)",
+				 ctx.info.model, priv->image.model);
+		}
+		return -1;
+	}
+	return 0;
+}
+
+struct at_restore_ctx {
+	struct at_priv *priv;
+	cps_progress_fn cb;
+	void *ud;
+};
+
+static int do_restore(int fd, void *ctx)
+{
+	struct at_restore_ctx *c = ctx;
+	struct at_progress_ctx pctx = { .cb = c->cb, .ud = c->ud };
+	return at_restore_image(fd, &c->priv->image, at_progress_adapt, &pctx);
+}
+
+static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_restore_ctx ctx;
+
+	if (!s || !priv || !priv->have_image || s->fd < 0)
+		return -1;
+
+	ctx.priv = priv;
+	ctx.cb = cb;
+	ctx.ud = ud;
+	return with_program_mode(s->fd, do_restore, &ctx);
+}
+
+static int at_import_file(struct cps_session *s, const char *path)
+{
+	struct at_priv *priv = at_priv(s);
+	if (!priv || !path)
+		return -1;
+
+	if (path_is_json(path)) {
+		/* Structured JSON needs an existing ATCP base to patch into. */
+		if (!priv->have_image) {
+			fprintf(stderr,
+				"anytone JSON import requires a loaded .atcp base "
+				"(import the ATCP first, or use ATCP files)\n");
+			return -1;
+		}
+		struct at_codeplug cp;
+		size_t got = 0;
+		char *json = NULL;
+		FILE *f = fopen(path, "rb");
+		if (!f)
+			return -1;
+		if (fseek(f, 0, SEEK_END) != 0) {
+			fclose(f);
+			return -1;
+		}
+		long sz = ftell(f);
+		if (sz < 0) {
+			fclose(f);
+			return -1;
+		}
+		rewind(f);
+		json = malloc((size_t)sz + 1);
+		if (!json) {
+			fclose(f);
+			return -1;
+		}
+		got = fread(json, 1, (size_t)sz, f);
+		fclose(f);
+		json[got] = '\0';
+
+		at_codeplug_init(&cp);
+		if (at_codeplug_from_json(&cp, json) != 0) {
+			free(json);
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		free(json);
+		if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		at_codeplug_free(&cp);
+		return 0;
+	}
+
+	at_image_free(&priv->image);
+	at_image_init(&priv->image);
+	if (at_image_load(&priv->image, path) != 0)
+		return -1;
+	priv->have_image = 1;
+	return 0;
+}
+
+static int at_export_file(struct cps_session *s, const char *path)
+{
+	struct at_priv *priv = at_priv(s);
+	if (!priv || !priv->have_image || !path)
+		return -1;
+
+	if (path_is_json(path)) {
+		struct at_codeplug cp;
+		char *json;
+		int rc;
+
+		at_codeplug_init(&cp);
+		if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		json = at_codeplug_to_json(&cp);
+		at_codeplug_free(&cp);
+		if (!json)
+			return -1;
+		rc = cps_write_file(path, json, strlen(json));
+		free(json);
+		return rc;
+	}
+
+	return at_image_save(&priv->image, path);
+}
+
+static uint16_t at_tone_to_cps(double ctcss, uint16_t dcs)
+{
+	if (ctcss > 0.0)
+		return (uint16_t)(ctcss * 10.0 + 0.5);
+	if (dcs)
+		return (uint16_t)(0x8000u | (dcs & 0x1fffu));
+	return 0;
+}
+
+static void at_tone_from_cps(uint16_t word, double *ctcss, uint16_t *dcs)
+{
+	*ctcss = 0;
+	*dcs = 0;
+	if (!word)
+		return;
+	if (word & 0x8000u)
+		*dcs = (uint16_t)(word & 0x1fffu);
+	else
+		*ctcss = word / 10.0;
+}
+
+static void at_ch_to_cps(const struct at_channel *in, struct cps_channel *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->number = in->index + 1;
+	snprintf(out->name, sizeof(out->name), "%s", in->name);
+	out->rx_hz = in->rx_hz;
+	out->tx_hz = in->tx_hz;
+	out->rx_tone = at_tone_to_cps(in->rx_ctcss, in->rx_dcs);
+	out->tx_tone = at_tone_to_cps(in->tx_ctcss, in->tx_dcs);
+	out->tx_power = in->power;
+	out->modulation = in->mode;
+	out->bandwidth = in->bandwidth_wide ? 0 : 1;
+	out->empty = 0;
+}
+
+static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->index = in->number - 1;
+	snprintf(out->name, sizeof(out->name), "%s", in->name);
+	out->rx_hz = in->rx_hz;
+	out->tx_hz = in->tx_hz;
+	at_tone_from_cps(in->rx_tone, &out->rx_ctcss, &out->rx_dcs);
+	at_tone_from_cps(in->tx_tone, &out->tx_ctcss, &out->tx_dcs);
+	out->power = in->tx_power > 3 ? 3 : in->tx_power;
+	out->mode = (uint8_t)(in->modulation < 0 ? 0 : (in->modulation > 3 ? 3 : in->modulation));
+	out->bandwidth_wide = in->bandwidth ? 0 : 1;
+	out->timeslot = 1;
+	out->contact_index = -1;
+	out->radio_id_index = -1;
+	out->scan_list_index = -1;
+	out->rx_group_index = -1;
+}
+
+static int at_list_channels(struct cps_session *s, struct cps_channel *out, size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nchannels && (size_t)w < cap; i++)
+		at_ch_to_cps(&cp.channels[i], &out[w++]);
+	at_codeplug_free(&cp);
+	return w;
+}
+
+static int at_get_channel(struct cps_session *s, int number, struct cps_channel *out)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_channel ch;
+	int rc;
+
+	if (!priv || !priv->have_image || !out || number < 1)
+		return -1;
+	rc = at_channel_from_image(&priv->image, number - 1, &ch);
+	if (rc < 0)
+		return -1;
+	if (rc == 1) {
+		memset(out, 0, sizeof(*out));
+		out->number = number;
+		out->empty = 1;
+		return 0;
+	}
+	at_ch_to_cps(&ch, out);
+	return 0;
+}
+
+static int at_put_channel(struct cps_session *s, const struct cps_channel *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_channel ch, cur;
+	int rc;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_CHANNELS)
+		return -1;
+	at_ch_from_cps(in, &ch);
+	rc = at_channel_from_image(&priv->image, ch.index, &cur);
+	if (rc == 0) {
+		ch.contact_index = cur.contact_index;
+		ch.radio_id_index = cur.radio_id_index;
+		ch.scan_list_index = cur.scan_list_index;
+		ch.rx_group_index = cur.rx_group_index;
+		ch.color_code = cur.color_code;
+		ch.timeslot = cur.timeslot ? cur.timeslot : 1;
+		ch.rx_only = cur.rx_only;
+		ch.admit = cur.admit;
+	}
+	return at_channel_to_image(&priv->image, &ch);
+}
+
+static int at_list_contacts(struct cps_session *s, struct cps_contact *out, size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.ncontacts && (size_t)w < cap; i++) {
+		memset(&out[w], 0, sizeof(out[w]));
+		out[w].number = cp.contacts[i].index + 1;
+		snprintf(out[w].name, sizeof(out[w].name), "%s", cp.contacts[i].name);
+		out[w].id = cp.contacts[i].number;
+		out[w].type = cp.contacts[i].type;
+		w++;
+	}
+	at_codeplug_free(&cp);
+	return w;
+}
+
+static int at_put_contact(struct cps_session *s, const struct cps_contact *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	struct at_contact *c = NULL;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_CONTACTS)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.ncontacts; i++) {
+		if (cp.contacts[i].index == in->number - 1) {
+			c = &cp.contacts[i];
+			break;
+		}
+	}
+	if (!c) {
+		struct at_contact *nc =
+			realloc(cp.contacts, (cp.ncontacts + 1) * sizeof(*nc));
+		if (!nc) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		cp.contacts = nc;
+		c = &cp.contacts[cp.ncontacts++];
+		memset(c, 0, sizeof(*c));
+		c->index = in->number - 1;
+	}
+	snprintf(c->name, sizeof(c->name), "%s", in->name);
+	c->number = in->id;
+	c->type = (uint8_t)(in->type < 0 ? 0 : (in->type > 2 ? 2 : in->type));
+	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	at_codeplug_free(&cp);
+	return 0;
+}
+
+static int at_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nzones && (size_t)w < cap; i++) {
+		memset(&out[w], 0, sizeof(out[w]));
+		out[w].number = cp.zones[i].index + 1;
+		snprintf(out[w].name, sizeof(out[w].name), "%s", cp.zones[i].name);
+		out[w].nchannels = cp.zones[i].nchannels;
+		w++;
+	}
+	at_codeplug_free(&cp);
+	return w;
 }
 
 const struct cps_backend cps_backend_anytone = {
@@ -104,10 +618,17 @@ const struct cps_backend cps_backend_anytone = {
 	.probe = at_probe,
 	.open = at_open,
 	.close = at_close,
-	.identify = at_identify,
-	.read_all = at_nyi,
-	.write_all = at_nyi,
-	.import_file = at_file_nyi,
-	.export_file = at_file_nyi,
+	.connect = at_connect,
+	.identify = at_identify_session,
+	.read_all = at_read_all,
+	.write_all = at_write_all,
+	.import_file = at_import_file,
+	.export_file = at_export_file,
 	.write_allowed = at_write_allowed,
+	.list_channels = at_list_channels,
+	.get_channel = at_get_channel,
+	.put_channel = at_put_channel,
+	.list_contacts = at_list_contacts,
+	.put_contact = at_put_contact,
+	.list_zones = at_list_zones,
 };

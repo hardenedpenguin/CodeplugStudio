@@ -29,6 +29,69 @@ struct cps_identity {
 	char backend_id[32];
 };
 
+/* UI-facing channel row (backends map native layouts into this). */
+struct cps_channel {
+	int number; /* 1-based memory; 0 / negative = VFO if backend uses them */
+	char name[32];
+	uint32_t rx_hz;
+	uint32_t tx_hz;
+	uint16_t rx_tone;
+	uint16_t tx_tone;
+	uint8_t tx_power;
+	int modulation; /* backend-defined; nicFW: 0 Auto 1 FM 2 AM 3 USB */
+	int bandwidth; /* backend-defined; nicFW: 0 wide 1 narrow */
+	char groups[8];
+	int empty;
+};
+
+/* Subset of radio settings shared by capability pages (nicFW first). */
+struct cps_settings {
+	uint8_t squelch;
+	uint8_t dual_watch;
+	uint8_t active_vfo;
+	uint16_t step_hz;
+	uint8_t mic_gain;
+	uint8_t lcd_brightness;
+	uint8_t lcd_timeout;
+	uint8_t vox;
+	uint16_t vox_tail;
+	uint8_t tx_timeout;
+	uint8_t key_tones;
+	uint8_t power_save;
+	uint8_t bluetooth;
+	uint8_t key_lock;
+	uint8_t rf_gain;
+	uint8_t ste;
+	uint8_t scan_resume;
+	uint8_t tone_monitor;
+	uint16_t repeater_tone; /* 0.1 Hz CTCSS units */
+};
+
+struct cps_band_plan {
+	int index;
+	uint32_t start_hz;
+	uint32_t end_hz;
+	uint8_t max_power;
+	uint8_t tx_allowed;
+	uint8_t wrap;
+	uint8_t modulation;
+	uint8_t bandwidth;
+	int empty;
+};
+
+struct cps_contact {
+	int number; /* 1-based */
+	char name[32];
+	uint32_t id;
+	int type; /* 0 private, 1 group, 2 all */
+};
+
+struct cps_zone {
+	int number; /* 1-based */
+	char name[32];
+	int nchannels;
+};
+
 struct cps_session {
 	const struct cps_backend *backend;
 	int fd;
@@ -46,12 +109,29 @@ struct cps_backend {
 	int (*probe)(char *dev_out, size_t dev_out_sz);
 	int (*open)(struct cps_session **out, const char *device);
 	void (*close)(struct cps_session *s);
+	/* Attach/replace serial link without wiping the loaded image. */
+	int (*connect)(struct cps_session *s, const char *device);
 	int (*identify)(struct cps_session *s, struct cps_identity *id);
 	int (*read_all)(struct cps_session *s, cps_progress_fn cb, void *ud);
 	int (*write_all)(struct cps_session *s, cps_progress_fn cb, void *ud);
 	int (*import_file)(struct cps_session *s, const char *path);
 	int (*export_file)(struct cps_session *s, const char *path);
 	int (*write_allowed)(struct cps_session *s, char *err, size_t err_sz);
+	/* Optional editor hooks (NULL if unsupported). */
+	int (*list_channels)(struct cps_session *s, struct cps_channel *out,
+			     size_t cap);
+	int (*get_channel)(struct cps_session *s, int number,
+			   struct cps_channel *out);
+	int (*put_channel)(struct cps_session *s, const struct cps_channel *in);
+	int (*get_settings)(struct cps_session *s, struct cps_settings *out);
+	int (*put_settings)(struct cps_session *s, const struct cps_settings *in);
+	int (*list_band_plans)(struct cps_session *s, struct cps_band_plan *out,
+			       size_t cap);
+	int (*put_band_plan)(struct cps_session *s, const struct cps_band_plan *in);
+	int (*list_contacts)(struct cps_session *s, struct cps_contact *out,
+			     size_t cap);
+	int (*put_contact)(struct cps_session *s, const struct cps_contact *in);
+	int (*list_zones)(struct cps_session *s, struct cps_zone *out, size_t cap);
 };
 
 /* NULL-terminated list of registered backends. */

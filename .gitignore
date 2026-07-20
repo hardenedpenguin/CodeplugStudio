@@ -10,7 +10,10 @@ hamcps
 compile_commands.json
 __pycache__/
 *.pyc
-debian/*/
+debian/codeplug-studio/
+debian/anytone/
+debian/nicfw/
+debian/tmp/
 debian/.debhelper/
 debian/files
 debian/*.substvars
