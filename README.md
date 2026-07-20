@@ -13,9 +13,10 @@ More firmwares will plug in as backends become available.
 ## Status
 
 **Both radio cores are live.** GTK has Open/Save/Read/Write plus capability pages:
-Channels (both), Settings & Band plans (nicFW), Contacts & Zones (AnyTone).
-Debian packages (`make deb` / `make lint`) and GitHub CI workflows are ready;
-create the GitHub remote to enable CI. Migrated from:
+Channels (both), Settings & Band plans (nicFW), Contacts & Zones with membership
+editing (AnyTone). Debian packages and GitHub CI are live at
+[hardenedpenguin/CodeplugStudio](https://github.com/hardenedpenguin/CodeplugStudio).
+Migrated from:
 
 - [AnyTone_CPS](https://github.com/hardenedpenguin/AnyTone_CPS)
 - [NicFW_CPS](https://github.com/hardenedpenguin/NicFW_CPS)

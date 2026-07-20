@@ -585,6 +585,23 @@ static int at_put_contact(struct cps_session *s, const struct cps_contact *in)
 	return 0;
 }
 
+static void at_zone_to_cps(const struct at_zone *z, struct cps_zone *out)
+{
+	int n;
+
+	memset(out, 0, sizeof(*out));
+	out->number = z->index + 1;
+	snprintf(out->name, sizeof(out->name), "%s", z->name);
+	n = z->nchannels;
+	if (n > CPS_MAX_ZONE_CHANNELS)
+		n = CPS_MAX_ZONE_CHANNELS;
+	if (n > AT_ZONE_CHANS)
+		n = AT_ZONE_CHANS;
+	out->nchannels = n;
+	for (int j = 0; j < n; j++)
+		out->channels[j] = z->channels[j] + 1; /* 0-based → 1-based */
+}
+
 static int at_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
 {
 	struct at_priv *priv = at_priv(s);
@@ -599,14 +616,90 @@ static int at_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap
 		return -1;
 	}
 	for (int i = 0; i < cp.nzones && (size_t)w < cap; i++) {
-		memset(&out[w], 0, sizeof(out[w]));
-		out[w].number = cp.zones[i].index + 1;
-		snprintf(out[w].name, sizeof(out[w].name), "%s", cp.zones[i].name);
-		out[w].nchannels = cp.zones[i].nchannels;
+		at_zone_to_cps(&cp.zones[i], &out[w]);
 		w++;
 	}
 	at_codeplug_free(&cp);
 	return w;
+}
+
+static int at_get_zone(struct cps_session *s, int number, struct cps_zone *out)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+
+	if (!priv || !priv->have_image || !out || number < 1 || number > AT_MAX_ZONES)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nzones; i++) {
+		if (cp.zones[i].index == number - 1) {
+			at_zone_to_cps(&cp.zones[i], out);
+			at_codeplug_free(&cp);
+			return 0;
+		}
+	}
+	at_codeplug_free(&cp);
+	return -1;
+}
+
+static int at_put_zone(struct cps_session *s, const struct cps_zone *in)
+{
+	struct at_priv *priv = at_priv(s);
+	struct at_codeplug cp;
+	struct at_zone *z = NULL;
+	int n;
+
+	if (!priv || !priv->have_image || !in || in->number < 1 ||
+	    in->number > AT_MAX_ZONES)
+		return -1;
+	at_codeplug_init(&cp);
+	if (at_codeplug_from_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	for (int i = 0; i < cp.nzones; i++) {
+		if (cp.zones[i].index == in->number - 1) {
+			z = &cp.zones[i];
+			break;
+		}
+	}
+	if (!z) {
+		struct at_zone *nz = realloc(cp.zones, (cp.nzones + 1) * sizeof(*nz));
+		if (!nz) {
+			at_codeplug_free(&cp);
+			return -1;
+		}
+		cp.zones = nz;
+		z = &cp.zones[cp.nzones++];
+		memset(z, 0, sizeof(*z));
+		z->index = in->number - 1;
+	}
+	snprintf(z->name, sizeof(z->name), "%s", in->name);
+	n = in->nchannels;
+	if (n < 0)
+		n = 0;
+	if (n > AT_ZONE_CHANS)
+		n = AT_ZONE_CHANS;
+	if (n > CPS_MAX_ZONE_CHANNELS)
+		n = CPS_MAX_ZONE_CHANNELS;
+	z->nchannels = 0;
+	memset(z->channels, 0, sizeof(z->channels));
+	for (int j = 0; j < n; j++) {
+		int ch = in->channels[j];
+		if (ch < 1)
+			continue;
+		z->channels[z->nchannels++] = ch - 1; /* 1-based → 0-based */
+	}
+	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
+		at_codeplug_free(&cp);
+		return -1;
+	}
+	at_codeplug_free(&cp);
+	return 0;
 }
 
 const struct cps_backend cps_backend_anytone = {
@@ -631,4 +724,6 @@ const struct cps_backend cps_backend_anytone = {
 	.list_contacts = at_list_contacts,
 	.put_contact = at_put_contact,
 	.list_zones = at_list_zones,
+	.get_zone = at_get_zone,
+	.put_zone = at_put_zone,
 };

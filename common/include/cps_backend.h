@@ -86,10 +86,14 @@ struct cps_contact {
 	int type; /* 0 private, 1 group, 2 all */
 };
 
+#define CPS_MAX_ZONE_CHANNELS 250
+
 struct cps_zone {
 	int number; /* 1-based */
 	char name[32];
 	int nchannels;
+	/* 1-based channel numbers (membership); valid for get/put and list. */
+	int channels[CPS_MAX_ZONE_CHANNELS];
 };
 
 struct cps_session {
@@ -132,6 +136,8 @@ struct cps_backend {
 			     size_t cap);
 	int (*put_contact)(struct cps_session *s, const struct cps_contact *in);
 	int (*list_zones)(struct cps_session *s, struct cps_zone *out, size_t cap);
+	int (*get_zone)(struct cps_session *s, int number, struct cps_zone *out);
+	int (*put_zone)(struct cps_session *s, const struct cps_zone *in);
 };
 
 /* NULL-terminated list of registered backends. */

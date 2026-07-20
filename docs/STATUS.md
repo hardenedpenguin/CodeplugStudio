@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.1` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Full radio cores + GTK capability pages + Debian/CI pushed |
+| Last milestone | AnyTone zone membership editor (GTK dual-list) |
 
 ## Done
 
@@ -26,10 +26,11 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Debian packaging** — `debian/`, `make deb` / `make lint`
 - [x] **GitHub CI** — `.github/workflows/ci.yml` + `release.yml` (AnyTone/NicFW pattern)
 - [x] **Transitional packages** — `anytone` / `nicfw` → `codeplug-studio`
+- [x] **Zone membership editor** — `get_zone` / `put_zone` + GTK dual-list Add/Remove
 
 ## Next (in order)
 
-1. [ ] Zone member editor / deeper DMR optional settings in GTK
+1. [ ] Deeper DMR optional settings in GTK (APRS/GPS/roaming/…)
 2. [ ] Archive or redirect old repos once feature-parity is acceptable
 
 ## Explicitly not done
@@ -37,7 +38,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - Full DMR optional-settings UI (APRS/GPS/roaming/…) in GTK
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Runtime loading of AnyTone schema JSON in the GTK shell
-- Zone channel membership editing (zones are list-only)
+- Zone insert/reorder/delete slot management (add + edit membership only)
 
 ## How to verify right now
 
@@ -46,7 +47,7 @@ cd /home/repos/CodeplugStudio
 make
 ./codeplug-studio ui
 # Open .h3cp → Channels / Settings / Band plans
-# Open .atcp → Channels / Contacts / Zones
+# Open .atcp → Channels / Contacts / Zones (edit membership)
 ```
 
 ## Session handoff
