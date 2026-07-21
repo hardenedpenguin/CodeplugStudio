@@ -1,3 +1,5 @@
+#define _DEFAULT_SOURCE
+
 #include "cps_backend.h"
 #include "cps_serial.h"
 #include "cps_util.h"
@@ -52,6 +54,8 @@ static int path_is_json(const char *path)
 	return n >= 5 && strcasecmp(path + n - 5, ".json") == 0;
 }
 
+static int at_probe(char *dev_out, size_t dev_out_sz);
+
 static int with_program_mode(int fd, int (*fn)(int fd, void *ctx), void *ctx)
 {
 	if (at_enter_program(fd) != 0)
@@ -60,6 +64,57 @@ static int with_program_mode(int fd, int (*fn)(int fd, void *ctx), void *ctx)
 	if (at_leave_program(fd) != 0 && rc == 0)
 		rc = -1;
 	return rc;
+}
+
+/*
+ * AnyTone END reboots the radio and tears down the USB ACM. Wait for the old
+ * node to vanish, then for a matching ACM to reappear (often 10–20s).
+ */
+static int at_wait_usb_reconnect(char *dev_out, size_t dev_out_sz)
+{
+	char path[128];
+	int saw_gone = 0;
+
+	for (int i = 0; i < 60; i++) {
+		if (at_probe(path, sizeof(path)) != 0) {
+			saw_gone = 1;
+			break;
+		}
+		usleep(100000);
+	}
+	if (!saw_gone) {
+		/* Node never disappeared — still give the radio time to reboot. */
+		usleep(2000000);
+	}
+
+	for (int i = 0; i < 150; i++) {
+		if (at_probe(path, sizeof(path)) == 0 &&
+		    cps_serial_wait_device(path, 300) == 0) {
+			if (dev_out && dev_out_sz)
+				snprintf(dev_out, dev_out_sz, "%s", path);
+			/* Firmware is not ready the instant the ACM enumerates. */
+			usleep(750000);
+			return 0;
+		}
+		usleep(200000);
+	}
+	return -1;
+}
+
+static int at_reopen(struct cps_session *s)
+{
+	char path[128];
+
+	if (!s)
+		return -1;
+	if (s->fd >= 0) {
+		cps_serial_close(s->fd);
+		s->fd = -1;
+	}
+	if (at_wait_usb_reconnect(path, sizeof(path)) != 0)
+		return -1;
+	s->fd = cps_serial_open(path, 115200);
+	return s->fd < 0 ? -1 : 0;
 }
 
 static int at_probe(char *dev_out, size_t dev_out_sz)
@@ -85,14 +140,23 @@ static int at_open(struct cps_session **out, const char *device)
 
 	if (!offline) {
 		if (!device || !device[0]) {
-			if (at_probe(path, sizeof(path)) != 0)
-				return -1;
+			if (at_probe(path, sizeof(path)) != 0) {
+				if (at_wait_usb_reconnect(path, sizeof(path)) != 0)
+					return -1;
+			}
 			device = path;
 		}
 		/* Baud ignored on ACM; 115200 matches AnyTone_CPS. */
 		fd = cps_serial_open(device, 115200);
-		if (fd < 0)
-			return -1;
+		if (fd < 0) {
+			/* Prior PROGRAM/END may still be reconnecting. */
+			if (at_wait_usb_reconnect(path, sizeof(path)) != 0)
+				return -1;
+			device = path;
+			fd = cps_serial_open(device, 115200);
+			if (fd < 0)
+				return -1;
+		}
 	}
 
 	struct cps_session *s = calloc(1, sizeof(*s));
@@ -253,7 +317,17 @@ static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	ctx.priv = priv;
 	ctx.cb = cb;
 	ctx.ud = ud;
-	return with_program_mode(s->fd, do_dump, &ctx);
+
+	/* Retry once or twice across USB reconnect after a prior END reboot. */
+	for (int attempt = 0; attempt < 3; attempt++) {
+		if (with_program_mode(s->fd, do_dump, &ctx) == 0)
+			return 0;
+		if (attempt == 2)
+			break;
+		if (at_reopen(s) != 0)
+			return -1;
+	}
+	return -1;
 }
 
 static int at_write_allowed(struct cps_session *s, char *err, size_t err_sz)
@@ -979,23 +1053,68 @@ static int at_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
 	return 0;
 }
 
+static int at_schema_file_readable(char *out, size_t out_sz, const char *dir,
+				   const char *name)
+{
+	if (!dir || !dir[0] || !name)
+		return -1;
+	snprintf(out, out_sz, "%s/%s", dir, name);
+	return access(out, R_OK) == 0 ? 0 : -1;
+}
+
+static void at_exe_dir(char *out, size_t out_sz)
+{
+	char link[512];
+	ssize_t n;
+	char *slash;
+
+	if (!out || out_sz == 0)
+		return;
+	out[0] = '\0';
+	n = readlink("/proc/self/exe", link, sizeof(link) - 1);
+	if (n < 0)
+		return;
+	link[n] = '\0';
+	slash = strrchr(link, '/');
+	if (!slash)
+		return;
+	*slash = '\0';
+	snprintf(out, out_sz, "%s", link);
+}
+
 static int at_schema_path_for(const struct at_schema_id *id, char *out, size_t out_sz)
 {
 	const char *env = getenv("CODEPLUG_STUDIO_SCHEMA");
-	const char *dirs[4];
-	size_t nd = 0;
+	char exe[512];
+	char near_exe[640];
 
-	if (env && env[0])
-		dirs[nd++] = env;
-	dirs[nd++] = "backends/anytone/schema";
-	dirs[nd++] = "/usr/local/share/codeplug-studio/schema/anytone";
-	dirs[nd++] = "/usr/share/codeplug-studio/schema/anytone";
+	if (env && env[0] && at_schema_file_readable(out, out_sz, env, id->json_name) == 0)
+		return 0;
 
-	for (size_t i = 0; i < nd; i++) {
-		snprintf(out, out_sz, "%s/%s", dirs[i], id->json_name);
-		if (access(out, R_OK) == 0)
+	at_exe_dir(exe, sizeof(exe));
+	if (exe[0]) {
+		/* Installed layout: $prefix/bin/codeplug-studio → ../share/.../schema/anytone */
+		snprintf(near_exe, sizeof(near_exe),
+			 "%s/../share/codeplug-studio/schema/anytone", exe);
+		if (at_schema_file_readable(out, out_sz, near_exe, id->json_name) == 0)
+			return 0;
+		/* Running from the build tree (binary in repo root). */
+		snprintf(near_exe, sizeof(near_exe), "%s/backends/anytone/schema", exe);
+		if (at_schema_file_readable(out, out_sz, near_exe, id->json_name) == 0)
 			return 0;
 	}
+
+	if (at_schema_file_readable(out, out_sz, "backends/anytone/schema",
+				    id->json_name) == 0)
+		return 0;
+	if (at_schema_file_readable(out, out_sz,
+				    "/usr/local/share/codeplug-studio/schema/anytone",
+				    id->json_name) == 0)
+		return 0;
+	if (at_schema_file_readable(out, out_sz,
+				    "/usr/share/codeplug-studio/schema/anytone",
+				    id->json_name) == 0)
+		return 0;
 	return -1;
 }
 
@@ -1003,7 +1122,7 @@ static struct at_schema *at_ensure_schema(struct at_priv *priv)
 {
 	char model[16];
 	const struct at_schema_id *id;
-	char path[512];
+	char path[768];
 
 	if (!priv || !priv->have_image)
 		return NULL;

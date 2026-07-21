@@ -30,12 +30,14 @@ struct AppState {
 	struct cps_session *session;
 	char *path;
 	int dirty;
+	int io_busy;
 };
 
 void cps_gtk_set_status(AppState *st, const char *fmt, ...)
 	__attribute__((format(printf, 2, 3)));
 void cps_gtk_set_dirty(AppState *st, int dirty);
 void cps_gtk_toast(AppState *st, const char *msg);
+void cps_gtk_update_capability_pages(AppState *st);
 void cps_gtk_refresh_all(AppState *st);
 
 void cps_gtk_channels_build(AppState *st);

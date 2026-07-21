@@ -499,8 +499,7 @@ const struct cps_backend cps_backend_nicfw = {
 	.id = "nicfw",
 	.display_name = "TIDRADIO TD-H3 (nicFW)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_SETTINGS |
-			CPS_CAP_BAND_PLANS | CPS_CAP_POWER_TABLES |
-			CPS_CAP_SCAN_LISTS,
+			CPS_CAP_BAND_PLANS | CPS_CAP_POWER_TABLES,
 	.probe = nf_probe,
 	.open = nf_open,
 	.close = nf_close,

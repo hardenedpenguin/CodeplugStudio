@@ -1,6 +1,11 @@
-#include "cps_backend.h"
+#define _DEFAULT_SOURCE
 
+#include "cps_backend.h"
+#include "cps_serial.h"
+
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 extern const struct cps_backend cps_backend_anytone;
 extern const struct cps_backend cps_backend_nicfw;
@@ -27,6 +32,35 @@ const struct cps_backend *cps_backend_find(const char *id)
 	return NULL;
 }
 
+/* After PROGRAM/END, AnyTone drops the USB ACM until reboot completes. */
+static void anytone_wait_reconnect(const struct cps_backend *b, char *dev_out,
+				   size_t dev_out_sz)
+{
+	int saw_gone = 0;
+
+	if (!b || strcmp(b->id, "anytone") != 0)
+		return;
+
+	for (int i = 0; i < 60; i++) {
+		if (!b->probe || b->probe(dev_out, dev_out_sz) != 0) {
+			saw_gone = 1;
+			break;
+		}
+		usleep(100000);
+	}
+	if (!saw_gone)
+		usleep(2000000);
+
+	for (int i = 0; i < 150; i++) {
+		if (b->probe && b->probe(dev_out, dev_out_sz) == 0 &&
+		    cps_serial_wait_device(dev_out, 500) == 0) {
+			usleep(750000);
+			return;
+		}
+		usleep(200000);
+	}
+}
+
 const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_sz)
 {
 	for (const struct cps_backend *const *p = g_backends; *p; p++) {
@@ -37,12 +71,23 @@ const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_s
 			continue;
 		if ((*p)->probe(dev_out, dev_out_sz) != 0)
 			continue;
-		/* USB ID match alone is not enough when multiple cables are present —
-		 * confirm the radio answers identify/ping before claiming it. */
+
+		/*
+		 * AnyTone USB IDs are unique to the radio CPS interface, but
+		 * identify() enters program mode and END reboots the handheld —
+		 * which races the following open/read. Trust probe for anytone.
+		 *
+		 * nicFW shares common FTDI/CH340 IDs with other gadgets, so still
+		 * confirm with ping/identify.
+		 */
+		if (strcmp((*p)->id, "anytone") == 0)
+			return *p;
+
 		if ((*p)->open(&s, dev_out) != 0)
 			continue;
 		if ((*p)->identify && (*p)->identify(s, &id) == 0) {
 			(*p)->close(s);
+			anytone_wait_reconnect(*p, dev_out, dev_out_sz);
 			return *p;
 		}
 		(*p)->close(s);

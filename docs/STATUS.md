@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.1` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Channel CC/TS/RX-only + schema Optional settings page |
+| Last milestone | Capability-gated GTK tabs (nicFW vs AnyTone) |
 
 ## Done
 
@@ -33,11 +33,11 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Channel DMR pickers** — TX contact, Radio ID, Scan list, RX group
 - [x] **Channel digital fields** — color code, timeslot, RX only
 - [x] **Optional settings (schema)** — APRS/GPS/Boot/… section editor via JSON schema
+- [x] **Capability-gated tabs** — ViewStack pages hidden when backend lacks the feature
 
 ## Next (in order)
 
 1. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
-2. [ ] Capability-gated tab visibility (hide nicFW-only / AnyTone-only pages)
 
 ## Explicitly not done
 
@@ -53,8 +53,8 @@ Living notes for agents and humans. **Update this file when milestones land.**
 cd /home/repos/CodeplugStudio
 make
 ./codeplug-studio ui
-# Open .h3cp → Channels / Settings / Band plans
-# Open .atcp → Channels / Optional (APRS…) / Contacts / Zones / …
+# Open .h3cp → Channels / Settings / Band plans only
+# Open .atcp → Channels / Settings (General/Boot/APRS/…) / Contacts / Zones / …
 ```
 
 ## Session handoff

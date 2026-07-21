@@ -104,10 +104,9 @@ static GtkDropDown *bool_dd(guint val)
 
 void cps_gtk_settings_reload(AppState *st)
 {
-	GtkWidget *child, *scroller, *grid, *apply, *box;
+	GtkWidget *child, *scroller, *apply, *box;
 	SettingsForm *form;
 	struct cps_settings s;
-	int row = 0;
 	char tone[32];
 
 	while ((child = gtk_widget_get_first_child(st->settings_host)) != NULL)
@@ -134,74 +133,90 @@ void cps_gtk_settings_reload(AppState *st)
 	gtk_widget_set_margin_end(box, 8);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), box);
 
-	grid = gtk_grid_new();
-	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
-	gtk_box_append(GTK_BOX(box), grid);
+	{
+		GtkWidget *cols = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28);
+		GtkWidget *left = gtk_grid_new();
+		GtkWidget *right = gtk_grid_new();
+		int n = 0;
+
+		gtk_widget_set_hexpand(cols, TRUE);
+		gtk_grid_set_row_spacing(GTK_GRID(left), 8);
+		gtk_grid_set_column_spacing(GTK_GRID(left), 12);
+		gtk_grid_set_row_spacing(GTK_GRID(right), 8);
+		gtk_grid_set_column_spacing(GTK_GRID(right), 12);
+		gtk_widget_set_hexpand(left, TRUE);
+		gtk_widget_set_hexpand(right, TRUE);
+		gtk_box_append(GTK_BOX(cols), left);
+		gtk_box_append(GTK_BOX(cols), right);
+		gtk_box_append(GTK_BOX(box), cols);
 
 #define ROW(label, widget)                                                     \
 	do {                                                                   \
+		GtkWidget *_grid = (n % 2 == 0) ? left : right;                \
+		int _r = n / 2;                                                \
 		GtkWidget *_l = gtk_label_new(label);                          \
 		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
-		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
-		gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(widget), 1, row, 1, 1); \
-		row++;                                                         \
+		gtk_grid_attach(GTK_GRID(_grid), _l, 0, _r, 1, 1);             \
+		gtk_widget_set_hexpand(GTK_WIDGET(widget), TRUE);              \
+		gtk_grid_attach(GTK_GRID(_grid), GTK_WIDGET(widget), 1, _r, 1, 1); \
+		n++;                                                           \
 	} while (0)
 
-	form->squelch = GTK_SPIN_BUTTON(spin_u8(s.squelch, 0, 9));
-	ROW("Squelch", form->squelch);
-	form->dual_watch = bool_dd(s.dual_watch);
-	ROW("Dual watch", form->dual_watch);
-	form->active_vfo = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
-		(const char *[]){ "VFO A", "VFO B", NULL }));
-	gtk_drop_down_set_selected(form->active_vfo, s.active_vfo ? 1 : 0);
-	ROW("Active VFO", form->active_vfo);
-	form->step = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
-		"1.25 kHz", "2.5 kHz", "5 kHz", "6.25 kHz", "12.5 kHz", "25 kHz",
-		"50 kHz", NULL }));
-	gtk_drop_down_set_selected(form->step, step_index(s.step_hz));
-	ROW("Step", form->step);
-	form->mic_gain = GTK_SPIN_BUTTON(spin_u8(s.mic_gain, 0, 9));
-	ROW("Mic gain", form->mic_gain);
-	form->lcd_brightness = GTK_SPIN_BUTTON(spin_u8(s.lcd_brightness, 0, 10));
-	ROW("LCD brightness", form->lcd_brightness);
-	form->lcd_timeout = GTK_SPIN_BUTTON(spin_u8(s.lcd_timeout, 0, 60));
-	ROW("LCD timeout", form->lcd_timeout);
-	form->vox = GTK_SPIN_BUTTON(spin_u8(s.vox, 0, 15));
-	ROW("VOX", form->vox);
-	form->vox_tail = GTK_SPIN_BUTTON(spin_u8(s.vox_tail, 0, 5000));
-	ROW("VOX tail", form->vox_tail);
-	form->tx_timeout = GTK_SPIN_BUTTON(spin_u8(s.tx_timeout, 0, 60));
-	ROW("TX timeout", form->tx_timeout);
-	form->key_tones = bool_dd(s.key_tones);
-	ROW("Key tones", form->key_tones);
-	form->power_save = bool_dd(s.power_save);
-	ROW("Power save", form->power_save);
-	form->bluetooth = bool_dd(s.bluetooth);
-	ROW("Bluetooth", form->bluetooth);
-	form->key_lock = bool_dd(s.key_lock);
-	ROW("Key lock", form->key_lock);
-	form->rf_gain = GTK_SPIN_BUTTON(spin_u8(s.rf_gain, 0, 42));
-	ROW("RF gain", form->rf_gain);
-	form->ste = bool_dd(s.ste);
-	ROW("STE", form->ste);
-	form->scan_resume = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
-		(const char *[]){ "Time", "Hold", "Seek", NULL }));
-	gtk_drop_down_set_selected(form->scan_resume, CLAMP(s.scan_resume, 0, 2));
-	ROW("Scan resume", form->scan_resume);
-	form->tone_monitor = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
-		(const char *[]){ "Off", "On", "Clone", NULL }));
-	gtk_drop_down_set_selected(form->tone_monitor, CLAMP(s.tone_monitor, 0, 2));
-	ROW("Tone monitor", form->tone_monitor);
-	form->repeater_tone = GTK_ENTRY(gtk_entry_new());
-	if (s.repeater_tone)
-		snprintf(tone, sizeof(tone), "%u.%u", s.repeater_tone / 10,
-			 s.repeater_tone % 10);
-	else
-		snprintf(tone, sizeof(tone), "off");
-	gtk_editable_set_text(GTK_EDITABLE(form->repeater_tone), tone);
-	ROW("Repeater tone", form->repeater_tone);
+		form->squelch = GTK_SPIN_BUTTON(spin_u8(s.squelch, 0, 9));
+		ROW("Squelch", form->squelch);
+		form->dual_watch = bool_dd(s.dual_watch);
+		ROW("Dual watch", form->dual_watch);
+		form->active_vfo = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "VFO A", "VFO B", NULL }));
+		gtk_drop_down_set_selected(form->active_vfo, s.active_vfo ? 1 : 0);
+		ROW("Active VFO", form->active_vfo);
+		form->step = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
+			"1.25 kHz", "2.5 kHz", "5 kHz", "6.25 kHz", "12.5 kHz", "25 kHz",
+			"50 kHz", NULL }));
+		gtk_drop_down_set_selected(form->step, step_index(s.step_hz));
+		ROW("Step", form->step);
+		form->mic_gain = GTK_SPIN_BUTTON(spin_u8(s.mic_gain, 0, 9));
+		ROW("Mic gain", form->mic_gain);
+		form->lcd_brightness = GTK_SPIN_BUTTON(spin_u8(s.lcd_brightness, 0, 10));
+		ROW("LCD brightness", form->lcd_brightness);
+		form->lcd_timeout = GTK_SPIN_BUTTON(spin_u8(s.lcd_timeout, 0, 60));
+		ROW("LCD timeout", form->lcd_timeout);
+		form->vox = GTK_SPIN_BUTTON(spin_u8(s.vox, 0, 15));
+		ROW("VOX", form->vox);
+		form->vox_tail = GTK_SPIN_BUTTON(spin_u8(s.vox_tail, 0, 5000));
+		ROW("VOX tail", form->vox_tail);
+		form->tx_timeout = GTK_SPIN_BUTTON(spin_u8(s.tx_timeout, 0, 60));
+		ROW("TX timeout", form->tx_timeout);
+		form->key_tones = bool_dd(s.key_tones);
+		ROW("Key tones", form->key_tones);
+		form->power_save = bool_dd(s.power_save);
+		ROW("Power save", form->power_save);
+		form->bluetooth = bool_dd(s.bluetooth);
+		ROW("Bluetooth", form->bluetooth);
+		form->key_lock = bool_dd(s.key_lock);
+		ROW("Key lock", form->key_lock);
+		form->rf_gain = GTK_SPIN_BUTTON(spin_u8(s.rf_gain, 0, 42));
+		ROW("RF gain", form->rf_gain);
+		form->ste = bool_dd(s.ste);
+		ROW("STE", form->ste);
+		form->scan_resume = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "Time", "Hold", "Seek", NULL }));
+		gtk_drop_down_set_selected(form->scan_resume, CLAMP(s.scan_resume, 0, 2));
+		ROW("Scan resume", form->scan_resume);
+		form->tone_monitor = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "Off", "On", "Clone", NULL }));
+		gtk_drop_down_set_selected(form->tone_monitor, CLAMP(s.tone_monitor, 0, 2));
+		ROW("Tone monitor", form->tone_monitor);
+		form->repeater_tone = GTK_ENTRY(gtk_entry_new());
+		if (s.repeater_tone)
+			snprintf(tone, sizeof(tone), "%u.%u", s.repeater_tone / 10,
+				 s.repeater_tone % 10);
+		else
+			snprintf(tone, sizeof(tone), "off");
+		gtk_editable_set_text(GTK_EDITABLE(form->repeater_tone), tone);
+		ROW("Repeater tone", form->repeater_tone);
 #undef ROW
+	}
 
 	apply = gtk_button_new_with_label("Apply settings");
 	gtk_widget_add_css_class(apply, "suggested-action");

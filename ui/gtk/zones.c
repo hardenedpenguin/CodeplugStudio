@@ -1,4 +1,5 @@
 #include "app.h"
+#include "table.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -364,20 +365,33 @@ void cps_gtk_zones_reload(AppState *st)
 		g_signal_connect(list, "row-activated", G_CALLBACK(on_zone_row), st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
-	for (int i = 0; i < n; i++) {
-		struct cps_zone *copy = g_memdup2(&zones[i], sizeof(zones[i]));
-		char line[96];
-		GtkWidget *row, *label;
+	{
+		static const CpsGtkCol cols[] = {
+			{ "#", 4, 0.0f, 0 },
+			{ "Name", 16, 0.0f, 1 },
+			{ "Channels", 10, 1.0f, 0 },
+		};
+		const int ncols = (int)G_N_ELEMENTS(cols);
+		cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);
 
-		snprintf(line, sizeof(line), "#%03d  %-16s  %d channel%s", zones[i].number,
-			 zones[i].name, zones[i].nchannels,
-			 zones[i].nchannels == 1 ? "" : "s");
-		row = gtk_list_box_row_new();
-		label = gtk_label_new(line);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
-		g_object_set_data_full(G_OBJECT(row), "zone", copy, g_free);
-		gtk_list_box_append(GTK_LIST_BOX(list), row);
+		for (int i = 0; i < n; i++) {
+			struct cps_zone *copy = g_memdup2(&zones[i], sizeof(zones[i]));
+			char num[8], count[16];
+			const char *cells[3];
+			GtkWidget *row;
+
+			snprintf(num, sizeof(num), "%03d", zones[i].number);
+			snprintf(count, sizeof(count), "%d", zones[i].nchannels);
+			cells[0] = num;
+			cells[1] = zones[i].name[0] ? zones[i].name : "(unnamed)";
+			cells[2] = count;
+
+			row = gtk_list_box_row_new();
+			gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
+						  cps_gtk_table_row(cols, cells, ncols, 0));
+			g_object_set_data_full(G_OBJECT(row), "zone", copy, g_free);
+			gtk_list_box_append(GTK_LIST_BOX(list), row);
+		}
 	}
 	g_free(zones);
 	if (n == 0)

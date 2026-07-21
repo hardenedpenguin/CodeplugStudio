@@ -1,4 +1,5 @@
 #include "app.h"
+#include "table.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -188,19 +189,33 @@ void cps_gtk_radio_ids_reload(AppState *st)
 	g_signal_connect(list, "row-activated", G_CALLBACK(on_radio_id_row), st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
-	for (int i = 0; i < n; i++) {
-		struct cps_radio_id *copy = g_memdup2(&ids[i], sizeof(ids[i]));
-		char line[96];
-		GtkWidget *row, *label;
+	{
+		static const CpsGtkCol cols[] = {
+			{ "#", 4, 0.0f, 0 },
+			{ "Name", 16, 0.0f, 1 },
+			{ "DMR ID", 12, 1.0f, 0 },
+		};
+		const int ncols = (int)G_N_ELEMENTS(cols);
+		cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);
 
-		snprintf(line, sizeof(line), "#%03d  %-16s  ID %u", ids[i].number,
-			 ids[i].name, ids[i].id);
-		row = gtk_list_box_row_new();
-		label = gtk_label_new(line);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
-		g_object_set_data_full(G_OBJECT(row), "radio-id", copy, g_free);
-		gtk_list_box_append(GTK_LIST_BOX(list), row);
+		for (int i = 0; i < n; i++) {
+			struct cps_radio_id *copy = g_memdup2(&ids[i], sizeof(ids[i]));
+			char num[8], idbuf[16];
+			const char *cells[3];
+			GtkWidget *row;
+
+			snprintf(num, sizeof(num), "%03d", ids[i].number);
+			snprintf(idbuf, sizeof(idbuf), "%u", ids[i].id);
+			cells[0] = num;
+			cells[1] = ids[i].name[0] ? ids[i].name : "(unnamed)";
+			cells[2] = idbuf;
+
+			row = gtk_list_box_row_new();
+			gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
+						  cps_gtk_table_row(cols, cells, ncols, 0));
+			g_object_set_data_full(G_OBJECT(row), "radio-id", copy, g_free);
+			gtk_list_box_append(GTK_LIST_BOX(list), row);
+		}
 	}
 	g_free(ids);
 	gtk_box_append(GTK_BOX(st->radio_ids_host), scroller);

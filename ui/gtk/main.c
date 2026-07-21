@@ -1,4 +1,5 @@
 #include "app.h"
+#include "cps_serial.h"
 #include "cps_version.h"
 
 #include <stdarg.h>
@@ -34,8 +35,53 @@ void cps_gtk_set_dirty(AppState *st, int dirty)
 	gtk_window_set_title(GTK_WINDOW(st->win), title);
 }
 
+static void page_set_visible(AppState *st, GtkWidget *child, int visible)
+{
+	AdwViewStackPage *page;
+
+	if (!st->stack || !child)
+		return;
+	page = adw_view_stack_get_page(st->stack, child);
+	if (page)
+		adw_view_stack_page_set_visible(page, !!visible);
+}
+
+void cps_gtk_update_capability_pages(AppState *st)
+{
+	uint32_t caps = 0;
+	int optional = 0;
+	GtkWidget *visible;
+	AdwViewStackPage *page;
+
+	if (st->session && st->session->backend) {
+		caps = st->session->backend->capabilities;
+		optional = st->session->backend->get_optional_json != NULL;
+	}
+
+	/* Channels is the always-on landing page. */
+	page_set_visible(st, st->channels_host, 1);
+	page_set_visible(st, st->settings_host, !!(caps & CPS_CAP_SETTINGS));
+	page_set_visible(st, st->bands_host, !!(caps & CPS_CAP_BAND_PLANS));
+	page_set_visible(st, st->contacts_host, !!(caps & CPS_CAP_CONTACTS));
+	page_set_visible(st, st->zones_host, !!(caps & CPS_CAP_ZONES));
+	page_set_visible(st, st->radio_ids_host, !!(caps & CPS_CAP_RADIO_IDS));
+	page_set_visible(st, st->scan_lists_host, !!(caps & CPS_CAP_SCAN_LISTS));
+	page_set_visible(st, st->rx_groups_host, !!(caps & CPS_CAP_RX_GROUPS));
+	page_set_visible(st, st->optional_host, optional);
+
+	if (!st->stack || !st->channels_host)
+		return;
+	visible = adw_view_stack_get_visible_child(st->stack);
+	if (!visible)
+		return;
+	page = adw_view_stack_get_page(st->stack, visible);
+	if (page && !adw_view_stack_page_get_visible(page))
+		adw_view_stack_set_visible_child(st->stack, st->channels_host);
+}
+
 void cps_gtk_refresh_all(AppState *st)
 {
+	cps_gtk_update_capability_pages(st);
 	cps_gtk_channels_reload(st);
 	cps_gtk_settings_reload(st);
 	cps_gtk_bands_reload(st);
@@ -85,26 +131,22 @@ static int session_open_offline(AppState *st, const char *backend_id)
 
 typedef struct {
 	AppState *st;
-	GtkProgressBar *bar;
-} ProgressCtx;
+	struct cps_session *session;
+	const struct cps_backend *backend;
+	char backend_id[32];
+	char device[128];
+	int is_write;
+	int result;
 
-static void progress_ui(unsigned long done, unsigned long total, const char *msg,
-			void *ud)
-{
-	ProgressCtx *ctx = ud;
-	double frac = total ? (double)done / (double)total : 0;
-	/* Do not pump the GTK main loop here — that re-enters event handlers while
-	 * the serial port is mid-transfer and can break nicFW / AnyTone reads. */
-	gtk_progress_bar_set_fraction(ctx->bar, frac);
-	if (msg)
-		gtk_progress_bar_set_text(ctx->bar, msg);
-	gtk_widget_set_visible(ctx->st->progress_box, TRUE);
-}
+	GMutex prog_lock;
+	unsigned long done;
+	unsigned long total;
+	char msg[64];
+	guint progress_idle;
+} IoJob;
 
-static void progress_begin(AppState *st, ProgressCtx *ctx, const char *label)
+static void progress_begin(AppState *st, const char *label)
 {
-	ctx->st = st;
-	ctx->bar = st->progress;
 	gtk_progress_bar_set_fraction(st->progress, 0);
 	gtk_progress_bar_set_show_text(st->progress, TRUE);
 	gtk_progress_bar_set_text(st->progress, label);
@@ -114,6 +156,149 @@ static void progress_begin(AppState *st, ProgressCtx *ctx, const char *label)
 static void progress_end(AppState *st)
 {
 	gtk_widget_set_visible(st->progress_box, FALSE);
+}
+
+static void set_actions_sensitive(AppState *st, gboolean sensitive)
+{
+	static const char *const names[] = {
+		"open", "save", "save_as", "read", "write", "quit", NULL
+	};
+
+	for (int i = 0; names[i]; i++) {
+		GAction *a = g_action_map_lookup_action(G_ACTION_MAP(st->app), names[i]);
+		if (a)
+			g_simple_action_set_enabled(G_SIMPLE_ACTION(a), sensitive);
+	}
+}
+
+static void set_io_busy(AppState *st, int busy)
+{
+	st->io_busy = busy ? 1 : 0;
+	set_actions_sensitive(st, !busy);
+}
+
+static gboolean progress_idle_cb(gpointer data)
+{
+	IoJob *job = data;
+	unsigned long done, total;
+	char msg[64];
+
+	g_mutex_lock(&job->prog_lock);
+	done = job->done;
+	total = job->total;
+	snprintf(msg, sizeof(msg), "%s", job->msg);
+	job->progress_idle = 0;
+	g_mutex_unlock(&job->prog_lock);
+
+	gtk_progress_bar_set_fraction(job->st->progress,
+				      total ? (double)done / (double)total : 0);
+	if (total > 0) {
+		char text[96];
+		if (msg[0])
+			snprintf(text, sizeof(text), "%s %lu/%lu", msg, done, total);
+		else
+			snprintf(text, sizeof(text), "%lu / %lu", done, total);
+		gtk_progress_bar_set_text(job->st->progress, text);
+	} else if (msg[0]) {
+		gtk_progress_bar_set_text(job->st->progress, msg);
+	}
+	gtk_widget_set_visible(job->st->progress_box, TRUE);
+	return G_SOURCE_REMOVE;
+}
+
+static void progress_from_worker(unsigned long done, unsigned long total, const char *msg,
+				 void *ud)
+{
+	IoJob *job = ud;
+
+	g_mutex_lock(&job->prog_lock);
+	job->done = done;
+	job->total = total;
+	if (msg && msg[0])
+		snprintf(job->msg, sizeof(job->msg), "%s", msg);
+	else
+		job->msg[0] = '\0';
+	if (!job->progress_idle)
+		job->progress_idle = g_idle_add(progress_idle_cb, job);
+	g_mutex_unlock(&job->prog_lock);
+}
+
+static gboolean io_finished_cb(gpointer data)
+{
+	IoJob *job = data;
+	AppState *st = job->st;
+
+	g_mutex_lock(&job->prog_lock);
+	if (job->progress_idle) {
+		g_source_remove(job->progress_idle);
+		job->progress_idle = 0;
+	}
+	g_mutex_unlock(&job->prog_lock);
+
+	progress_end(st);
+	set_io_busy(st, 0);
+
+	if (job->is_write) {
+		if (job->result != 0) {
+			cps_gtk_toast(st, "Write failed");
+			cps_gtk_set_status(st, "Write failed");
+		} else {
+			cps_gtk_set_dirty(st, 0);
+			cps_gtk_set_status(st, "Write complete");
+			cps_gtk_toast(st, "Write complete");
+		}
+	} else if (job->result != 0) {
+		cps_gtk_toast(st, "Read failed — check cable, radio power, and port");
+		session_close(st);
+		cps_gtk_refresh_all(st);
+		cps_gtk_set_status(st, "Read failed");
+	} else {
+		cps_gtk_set_dirty(st, 0);
+		cps_gtk_refresh_all(st);
+		cps_gtk_set_status(st, "Read complete (%s on %s)", job->backend_id,
+				  job->device);
+	}
+
+	g_mutex_clear(&job->prog_lock);
+	g_free(job);
+	return G_SOURCE_REMOVE;
+}
+
+static gpointer io_thread(gpointer data)
+{
+	IoJob *job = data;
+
+	if (job->is_write)
+		job->result = job->backend->write_all(job->session, progress_from_worker, job);
+	else
+		job->result = job->backend->read_all(job->session, progress_from_worker, job);
+
+	g_idle_add(io_finished_cb, job);
+	return NULL;
+}
+
+static void start_io_job(AppState *st, struct cps_session *session,
+			 const struct cps_backend *backend, const char *device, int is_write)
+{
+	IoJob *job = g_new0(IoJob, 1);
+
+	job->st = st;
+	job->session = session;
+	job->backend = backend;
+	job->is_write = is_write;
+	snprintf(job->backend_id, sizeof(job->backend_id), "%s", backend->id);
+	if (device)
+		snprintf(job->device, sizeof(job->device), "%s", device);
+	g_mutex_init(&job->prog_lock);
+
+	progress_begin(st, is_write ? "Writing…" : "Reading…");
+	if (is_write)
+		cps_gtk_set_status(st, "Writing via %s…", backend->id);
+	else
+		cps_gtk_set_status(st, "Reading from %s on %s…", backend->id,
+				   device ? device : "?");
+	set_io_busy(st, 1);
+	g_thread_unref(g_thread_new("cps-io", io_thread, job));
 }
 
 typedef struct {
@@ -217,6 +402,8 @@ static void action_open(GSimpleAction *a, GVariant *p, gpointer data)
 	(void)a;
 	(void)p;
 
+	if (st->io_busy)
+		return;
 	if (!confirm_discard(st))
 		return;
 
@@ -316,10 +503,11 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	char dev[128];
 	const struct cps_backend *b = NULL;
 	struct cps_session *s = NULL;
-	ProgressCtx pctx;
 	(void)a;
 	(void)p;
 
+	if (st->io_busy)
+		return;
 	if (!confirm_discard(st))
 		return;
 
@@ -336,27 +524,23 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	}
 
 	session_close(st);
+	/* AnyTone may still be reconnecting after a prior identify/END. */
+	if (strcmp(b->id, "anytone") == 0)
+		(void)cps_serial_wait_device(dev, 8000);
 	if (b->open(&s, dev) != 0) {
-		cps_gtk_toast(st, "Failed to open radio");
-		return;
+		/* ACM index can change across reboot — re-probe once. */
+		if (b->probe && b->probe(dev, sizeof(dev)) == 0)
+			(void)cps_serial_wait_device(dev, 3000);
+		if (b->open(&s, dev) != 0) {
+			cps_gtk_toast(st, "Failed to open radio");
+			return;
+		}
 	}
 	st->session = s;
 	g_free(st->path);
 	st->path = NULL;
 
-	progress_begin(st, &pctx, "Reading…");
-	cps_gtk_set_status(st, "Reading from %s on %s…", b->id, dev);
-	if (b->read_all(s, progress_ui, &pctx) != 0) {
-		progress_end(st);
-		cps_gtk_toast(st, "Read failed — check cable, radio power, and port");
-		session_close(st);
-		cps_gtk_refresh_all(st);
-		return;
-	}
-	progress_end(st);
-	cps_gtk_set_dirty(st, 0);
-	cps_gtk_refresh_all(st);
-	cps_gtk_set_status(st, "Read complete (%s on %s)", b->id, dev);
+	start_io_job(st, s, b, dev, 0);
 }
 
 static int ask_force(AppState *st, const char *err)
@@ -378,10 +562,11 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 	AppState *st = data;
 	const struct cps_backend *b;
 	char err[320];
-	ProgressCtx pctx;
 	(void)a;
 	(void)p;
 
+	if (st->io_busy)
+		return;
 	if (!st->session || !st->session->backend) {
 		cps_gtk_toast(st, "Nothing to write");
 		return;
@@ -400,17 +585,7 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 			return;
 	}
 
-	progress_begin(st, &pctx, "Writing…");
-	cps_gtk_set_status(st, "Writing via %s…", b->id);
-	if (b->write_all(st->session, progress_ui, &pctx) != 0) {
-		progress_end(st);
-		cps_gtk_toast(st, "Write failed");
-		return;
-	}
-	progress_end(st);
-	cps_gtk_set_dirty(st, 0);
-	cps_gtk_set_status(st, "Write complete");
-	cps_gtk_toast(st, "Write complete");
+	start_io_job(st, st->session, b, NULL, 1);
 }
 
 static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)
@@ -418,6 +593,8 @@ static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)
 	AppState *st = data;
 	(void)a;
 	(void)p;
+	if (st->io_busy)
+		return;
 	if (!confirm_discard(st))
 		return;
 	g_application_quit(G_APPLICATION(st->app));
@@ -476,6 +653,8 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	cps_gtk_rx_groups_build(st);
 	cps_gtk_optional_build(st);
 	adw_view_stack_add_titled(st->stack, st->channels_host, "channels", "Channels");
+	/* nicFW uses settings_host; AnyTone uses optional_host (schema). Only one
+	 * is visible per backend, so both can share the "Settings" label. */
 	adw_view_stack_add_titled(st->stack, st->settings_host, "settings", "Settings");
 	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Band plans");
 	adw_view_stack_add_titled(st->stack, st->contacts_host, "contacts", "Contacts");
@@ -483,7 +662,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	adw_view_stack_add_titled(st->stack, st->radio_ids_host, "radio-ids", "Radio IDs");
 	adw_view_stack_add_titled(st->stack, st->scan_lists_host, "scan-lists", "Scan lists");
 	adw_view_stack_add_titled(st->stack, st->rx_groups_host, "rx-groups", "RX groups");
-	adw_view_stack_add_titled(st->stack, st->optional_host, "optional", "Optional");
+	adw_view_stack_add_titled(st->stack, st->optional_host, "optional", "Settings");
 
 	switcher = ADW_VIEW_SWITCHER(adw_view_switcher_new());
 	adw_view_switcher_set_stack(switcher, st->stack);
@@ -528,6 +707,8 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 		snprintf(detect_buf, sizeof(detect_buf), "No radio detected");
 	cps_gtk_set_status(st, "%s", detect_buf);
 
+	/* No session yet — only Channels until Open/Read. */
+	cps_gtk_update_capability_pages(st);
 	gtk_window_present(GTK_WINDOW(st->win));
 }
 

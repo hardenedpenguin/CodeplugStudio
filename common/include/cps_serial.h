@@ -23,4 +23,7 @@ void cps_serial_flush(int fd);
 int cps_serial_detect(char **out, int out_cap,
 		      const struct cps_usb_id *ids, size_t nid);
 
+/* Wait until path exists and can be opened read/write (AnyTone ACM reconnect). */
+int cps_serial_wait_device(const char *path, int timeout_ms);
+
 #endif /* CPS_SERIAL_H */

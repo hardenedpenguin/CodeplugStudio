@@ -41,8 +41,8 @@ static void rebuild_section_fields(OptionalPage *page)
 {
 	guint sel;
 	cJSON *section;
-	GtkWidget *grid;
-	int row = 0;
+	GtkWidget *cols, *left, *right;
+	int n = 0;
 	int cap = 0;
 
 	clear_fields_host(page);
@@ -76,22 +76,37 @@ static void rebuild_section_fields(OptionalPage *page)
 	page->field_keys = g_new0(char *, (gsize)(cap > 0 ? cap : 1));
 	page->field_widgets = g_new0(GtkWidget *, (gsize)(cap > 0 ? cap : 1));
 
-	grid = gtk_grid_new();
-	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
-	gtk_box_append(GTK_BOX(page->fields_host), grid);
+	cols = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28);
+	gtk_widget_set_hexpand(cols, TRUE);
+	left = gtk_grid_new();
+	right = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(left), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(left), 12);
+	gtk_grid_set_row_spacing(GTK_GRID(right), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(right), 12);
+	gtk_widget_set_hexpand(left, TRUE);
+	gtk_widget_set_hexpand(right, TRUE);
+	gtk_box_append(GTK_BOX(cols), left);
+	gtk_box_append(GTK_BOX(cols), right);
+	gtk_box_append(GTK_BOX(page->fields_host), cols);
 
 	for (cJSON *it = section->child; it; it = it->next) {
-		GtkWidget *label, *editor;
+		GtkWidget *grid, *label, *editor;
 		char buf[64];
+		int grid_row;
 
 		if (!it->string)
 			continue;
+
+		grid = (n % 2 == 0) ? left : right;
+		grid_row = n / 2;
+
 		label = gtk_label_new(it->string);
 		gtk_widget_set_halign(label, GTK_ALIGN_END);
 		gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-		gtk_widget_set_size_request(label, 180, -1);
-		gtk_grid_attach(GTK_GRID(grid), label, 0, row, 1, 1);
+		gtk_label_set_xalign(GTK_LABEL(label), 1.0f);
+		gtk_widget_set_size_request(label, 140, -1);
+		gtk_grid_attach(GTK_GRID(grid), label, 0, grid_row, 1, 1);
 
 		if (cJSON_IsBool(it)) {
 			editor = gtk_drop_down_new_from_strings(
@@ -110,11 +125,12 @@ static void rebuild_section_fields(OptionalPage *page)
 			editor = gtk_label_new("(nested — use JSON export)");
 		}
 
-		gtk_grid_attach(GTK_GRID(grid), editor, 1, row, 1, 1);
+		gtk_widget_set_hexpand(editor, TRUE);
+		gtk_grid_attach(GTK_GRID(grid), editor, 1, grid_row, 1, 1);
 		page->field_keys[page->nfields] = it->string;
 		page->field_widgets[page->nfields] = editor;
 		page->nfields++;
-		row++;
+		n++;
 	}
 
 	if (page->nfields == 0)
@@ -245,7 +261,7 @@ void cps_gtk_optional_reload(AppState *st)
 	if (!st->session || !st->session->backend ||
 	    !st->session->backend->get_optional_json) {
 		gtk_box_append(GTK_BOX(st->optional_host),
-			       gtk_label_new("Optional settings (APRS/GPS/…) need an AnyTone codeplug."));
+			       gtk_label_new("Radio settings (APRS/GPS/Boot/…) need an AnyTone codeplug."));
 		return;
 	}
 
@@ -253,9 +269,10 @@ void cps_gtk_optional_reload(AppState *st)
 		gtk_box_append(
 			GTK_BOX(st->optional_host),
 			gtk_label_new(
-				"Could not load schema optional settings.\n"
-				"Install schema JSON under share/codeplug-studio/schema/anytone/\n"
-				"or set CODEPLUG_STUDIO_SCHEMA to the schema directory."));
+				"Could not load AnyTone settings schema.\n"
+				"From a build tree the schemas live in backends/anytone/schema/.\n"
+				"Or set CODEPLUG_STUDIO_SCHEMA to that directory,\n"
+				"or install the package (share/codeplug-studio/schema/anytone/)."));
 		return;
 	}
 
@@ -291,8 +308,9 @@ void cps_gtk_optional_reload(AppState *st)
 		qsort(page->section_names, (size_t)n, sizeof(char *), cmp_sections);
 
 	hint = gtk_label_new(
-		"Schema-backed optional settings (APRS, GPS, Boot, roaming, …). "
-		"Object sections are editable; banks need JSON export.");
+		"AnyTone radio settings (General, Boot, APRS, GPS, roaming, …). "
+		"Pick a section below. Object fields are editable here; bank/array "
+		"sections still need JSON export.");
 	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
 	gtk_widget_set_margin_bottom(hint, 8);
 	gtk_box_append(GTK_BOX(st->optional_host), hint);

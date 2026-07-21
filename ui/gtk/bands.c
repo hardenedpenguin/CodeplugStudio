@@ -1,4 +1,5 @@
 #include "app.h"
+#include "table.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -143,6 +144,15 @@ void cps_gtk_bands_reload(AppState *st)
 	GtkWidget *child, *scroller, *list, *empty;
 	struct cps_band_plan plans[32];
 	int n;
+	static const CpsGtkCol cols[] = {
+		{ "#", 4, 0.0f, 0 },
+		{ "Start MHz", 11, 1.0f, 0 },
+		{ "End MHz", 11, 1.0f, 0 },
+		{ "Power", 6, 1.0f, 0 },
+		{ "TX", 8, 0.0f, 0 },
+		{ "Wrap", 6, 0.0f, 0 },
+	};
+	const int ncols = (int)G_N_ELEMENTS(cols);
 
 	while ((child = gtk_widget_get_first_child(st->bands_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->bands_host), child);
@@ -166,25 +176,37 @@ void cps_gtk_bands_reload(AppState *st)
 	g_signal_connect(list, "row-activated", G_CALLBACK(on_band_row), st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
+	cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);
+
 	for (int i = 0; i < n; i++) {
 		struct cps_band_plan *copy = g_memdup2(&plans[i], sizeof(plans[i]));
-		char line[128], a[32], b[32];
-		GtkWidget *row, *label;
+		char idx[8], start[32], end[32], pwr[8];
+		const char *cells[6];
+		GtkWidget *row;
 
-		if (plans[i].empty)
-			snprintf(line, sizeof(line), "#%02d  (empty)", plans[i].index);
-		else {
-			format_mhz(plans[i].start_hz, a, sizeof(a));
-			format_mhz(plans[i].end_hz, b, sizeof(b));
-			snprintf(line, sizeof(line), "#%02d  %s – %s  pwr %u  %s%s",
-				 plans[i].index, a, b, plans[i].max_power,
-				 plans[i].tx_allowed ? "TX " : "RX-only ",
-				 plans[i].wrap ? "wrap" : "");
+		snprintf(idx, sizeof(idx), "%02d", plans[i].index);
+		if (plans[i].empty) {
+			cells[0] = idx;
+			cells[1] = "(empty)";
+			cells[2] = "";
+			cells[3] = "";
+			cells[4] = "";
+			cells[5] = "";
+		} else {
+			format_mhz(plans[i].start_hz, start, sizeof(start));
+			format_mhz(plans[i].end_hz, end, sizeof(end));
+			snprintf(pwr, sizeof(pwr), "%u", plans[i].max_power);
+			cells[0] = idx;
+			cells[1] = start;
+			cells[2] = end;
+			cells[3] = pwr;
+			cells[4] = plans[i].tx_allowed ? "TX" : "RX-only";
+			cells[5] = plans[i].wrap ? "Yes" : "—";
 		}
+
 		row = gtk_list_box_row_new();
-		label = gtk_label_new(line);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
+					  cps_gtk_table_row(cols, cells, ncols, 0));
 		g_object_set_data_full(G_OBJECT(row), "plan", copy, g_free);
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}

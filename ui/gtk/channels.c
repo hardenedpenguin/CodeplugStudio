@@ -1,4 +1,5 @@
 #include "app.h"
+#include "table.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -488,6 +489,17 @@ void cps_gtk_channels_reload(AppState *st)
 	GtkWidget *scroller, *list, *toolbar, *add, *empty;
 	struct cps_channel *channels;
 	int n = 0, cap;
+	static const CpsGtkCol cols[] = {
+		{ "CH", 5, 0.0f, 0 },
+		{ "Name", 14, 0.0f, 1 },
+		{ "RX MHz", 11, 1.0f, 0 },
+		{ "TX MHz", 11, 1.0f, 0 },
+		{ "Mode", 8, 0.0f, 0 },
+		{ "BW", 3, 0.5f, 0 },
+		{ "RX tone", 10, 0.0f, 0 },
+		{ "TX tone", 10, 0.0f, 0 },
+	};
+	const int ncols = (int)G_N_ELEMENTS(cols);
 
 	while ((child = gtk_widget_get_first_child(st->channels_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->channels_host), child);
@@ -533,26 +545,34 @@ void cps_gtk_channels_reload(AppState *st)
 	g_signal_connect(list, "row-activated", G_CALLBACK(on_row_activated), st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
+	cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);
+
 	for (int i = 0; i < n; i++) {
 		struct cps_channel *copy = g_memdup2(&channels[i], sizeof(channels[i]));
-		char rx[32], tx[32], rxt[24], txt[24], line[192];
-		GtkWidget *row, *label;
+		char ch[8], rx[32], tx[32], rxt[24], txt[24];
+		char mode[16];
+		const char *cells[8];
+		GtkWidget *row;
 
+		snprintf(ch, sizeof(ch), "%03d", channels[i].number);
 		format_mhz(channels[i].rx_hz, rx, sizeof(rx));
 		format_mhz(channels[i].tx_hz, tx, sizeof(tx));
 		format_tone(channels[i].rx_tone, rxt, sizeof(rxt));
 		format_tone(channels[i].tx_tone, txt, sizeof(txt));
-		snprintf(line, sizeof(line),
-			 "CH%03d  %-12s  RX %s  TX %s  %s/%s  tone %s/%s",
-			 channels[i].number, channels[i].name, rx, tx,
-			 mod_name(st, channels[i].modulation),
-			 channels[i].bandwidth ? "N" : "W", rxt, txt);
+		snprintf(mode, sizeof(mode), "%s", mod_name(st, channels[i].modulation));
+
+		cells[0] = ch;
+		cells[1] = channels[i].name[0] ? channels[i].name : "(unnamed)";
+		cells[2] = rx;
+		cells[3] = tx;
+		cells[4] = mode;
+		cells[5] = channels[i].bandwidth ? "N" : "W";
+		cells[6] = rxt;
+		cells[7] = txt;
 
 		row = gtk_list_box_row_new();
-		label = gtk_label_new(line);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
+					  cps_gtk_table_row(cols, cells, ncols, 0));
 		g_object_set_data_full(G_OBJECT(row), "channel", copy, g_free);
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}

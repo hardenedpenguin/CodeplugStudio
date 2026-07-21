@@ -1,4 +1,5 @@
 #include "app.h"
+#include "table.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -151,6 +152,13 @@ void cps_gtk_contacts_reload(AppState *st)
 	struct cps_contact *contacts;
 	int n, cap = 1024;
 	static const char *types[] = { "Private", "Group", "All" };
+	static const CpsGtkCol cols[] = {
+		{ "#", 5, 0.0f, 0 },
+		{ "Name", 16, 0.0f, 1 },
+		{ "DMR ID", 12, 1.0f, 0 },
+		{ "Type", 8, 0.0f, 0 },
+	};
+	const int ncols = (int)G_N_ELEMENTS(cols);
 
 	while ((child = gtk_widget_get_first_child(st->contacts_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->contacts_host), child);
@@ -190,20 +198,26 @@ void cps_gtk_contacts_reload(AppState *st)
 	g_signal_connect(list, "row-activated", G_CALLBACK(on_contact_row), st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
+	cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);
+
 	for (int i = 0; i < n; i++) {
 		struct cps_contact *copy = g_memdup2(&contacts[i], sizeof(contacts[i]));
-		char line[128];
-		const char *t = (contacts[i].type >= 0 && contacts[i].type <= 2)
-					? types[contacts[i].type]
-					: "?";
-		GtkWidget *row, *label;
+		char num[8], idbuf[16];
+		const char *cells[4];
+		GtkWidget *row;
 
-		snprintf(line, sizeof(line), "#%04d  %-16s  ID %u  %s", contacts[i].number,
-			 contacts[i].name, contacts[i].id, t);
+		snprintf(num, sizeof(num), "%04d", contacts[i].number);
+		snprintf(idbuf, sizeof(idbuf), "%u", contacts[i].id);
+		cells[0] = num;
+		cells[1] = contacts[i].name[0] ? contacts[i].name : "(unnamed)";
+		cells[2] = idbuf;
+		cells[3] = (contacts[i].type >= 0 && contacts[i].type <= 2)
+				   ? types[contacts[i].type]
+				   : "?";
+
 		row = gtk_list_box_row_new();
-		label = gtk_label_new(line);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
+					  cps_gtk_table_row(cols, cells, ncols, 0));
 		g_object_set_data_full(G_OBJECT(row), "contact", copy, g_free);
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}

@@ -215,3 +215,27 @@ int cps_serial_read_exact(int fd, void *buf, size_t len, int timeout_ms)
 	}
 	return 0;
 }
+
+int cps_serial_wait_device(const char *path, int timeout_ms)
+{
+	int waited = 0;
+	int step = 100;
+
+	if (!path || !path[0])
+		return -1;
+	if (timeout_ms < 0)
+		timeout_ms = 0;
+
+	while (waited <= timeout_ms) {
+		int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK);
+		if (fd >= 0) {
+			close(fd);
+			return 0;
+		}
+		if (waited >= timeout_ms)
+			break;
+		usleep((useconds_t)step * 1000u);
+		waited += step;
+	}
+	return -1;
+}
