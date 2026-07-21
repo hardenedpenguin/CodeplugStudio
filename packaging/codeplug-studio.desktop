@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Codeplug Studio
+GenericName=Radio Codeplug Programmer
 Comment=Program Anytone, nicFW, and other supported ham radios
 Exec=codeplug-studio ui
+Icon=codeplug-studio
 Terminal=false
 Categories=HamRadio;Utility;
-Keywords=dmr;anytone;nicfw;codeplug;cps;ham;
+Keywords=dmr;anytone;nicfw;codeplug;cps;ham;radio;
 StartupNotify=true
+StartupWMClass=io.github.hardenedpenguin.CodeplugStudio

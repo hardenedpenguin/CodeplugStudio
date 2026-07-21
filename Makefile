@@ -63,6 +63,14 @@ install: $(BIN)
 	install -d $(DESTDIR)$(PREFIX)/share/applications
 	install -m 644 packaging/codeplug-studio.desktop \
 		$(DESTDIR)$(PREFIX)/share/applications/codeplug-studio.desktop
+	install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
+	install -m 644 packaging/icons/hicolor/scalable/apps/codeplug-studio.svg \
+		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/codeplug-studio.svg
+	for s in 48 64 128 256 512; do \
+		install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps; \
+		install -m 644 packaging/icons/hicolor/$${s}x$${s}/apps/codeplug-studio.png \
+			$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/codeplug-studio.png; \
+	done
 	install -d $(DESTDIR)$(PREFIX)/lib/udev/rules.d
 	install -m 644 udev/99-codeplug-studio.rules \
 		$(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
@@ -73,6 +81,10 @@ install: $(BIN)
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN)
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/codeplug-studio.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/codeplug-studio.svg
+	for s in 48 64 128 256 512; do \
+		rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/codeplug-studio.png; \
+	done
 	rm -f $(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
 	rm -rf $(DESTDIR)$(PREFIX)/share/codeplug-studio
 

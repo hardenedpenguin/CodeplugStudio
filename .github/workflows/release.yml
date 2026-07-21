@@ -49,6 +49,17 @@ jobs:
       - name: Build and lint package
         run: make lint
 
+      - name: Verify desktop launcher and icon in package
+        run: |
+          deb=$(ls -1 ../codeplug-studio_"${DEB_VERSION}"_*.deb | head -1)
+          echo "Inspecting $deb"
+          dpkg-deb -c "$deb" | grep -E 'share/applications/codeplug-studio\.desktop|share/icons/hicolor/.*/codeplug-studio\.(svg|png)'
+          tmp=$(mktemp -d)
+          dpkg-deb -x "$deb" "$tmp"
+          grep -E '^Exec=codeplug-studio ui' "$tmp/usr/share/applications/codeplug-studio.desktop"
+          grep -E '^Icon=codeplug-studio' "$tmp/usr/share/applications/codeplug-studio.desktop"
+          test -f "$tmp/usr/share/icons/hicolor/scalable/apps/codeplug-studio.svg"
+
       - name: Stage release artifacts
         run: |
           mkdir -p dist

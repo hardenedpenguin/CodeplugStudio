@@ -32,12 +32,27 @@ jobs:
       - name: Build and lint package
         run: make lint
 
+      - name: Verify desktop launcher and icon in package
+        run: |
+          deb=$(ls -1 ../codeplug-studio_*.deb | head -1)
+          echo "Inspecting $deb"
+          dpkg-deb -c "$deb" | grep -E 'share/applications/codeplug-studio\.desktop|share/icons/hicolor/.*/codeplug-studio\.(svg|png)' 
+          tmp=$(mktemp -d)
+          dpkg-deb -x "$deb" "$tmp"
+          grep -E '^Exec=codeplug-studio ui' "$tmp/usr/share/applications/codeplug-studio.desktop"
+          grep -E '^Icon=codeplug-studio' "$tmp/usr/share/applications/codeplug-studio.desktop"
+          test -f "$tmp/usr/share/icons/hicolor/scalable/apps/codeplug-studio.svg"
+          test -f "$tmp/usr/share/icons/hicolor/128x128/apps/codeplug-studio.png"
+          echo "Desktop entry and icons OK"
+
       - name: Collect .deb for artifact
         run: |
           mkdir -p build
           cp ../*.deb build/
+          ls -la build/
 
       - uses: actions/upload-artifact@v4
         with:
           name: codeplug-studio-deb
           path: build/*.deb
+          if-no-files-found: error

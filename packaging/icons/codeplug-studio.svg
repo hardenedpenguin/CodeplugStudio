@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Codeplug Studio">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#243746"/>
+      <stop offset="100%" stop-color="#152230"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7eb0c8"/>
+      <stop offset="100%" stop-color="#4a7d96"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+
+  <!-- Radio waves -->
+  <g fill="none" stroke="#5f9aaf" stroke-width="5" stroke-linecap="round" opacity="0.9">
+    <path d="M78 40c10 8 16 20 16 33s-6 25-16 33"/>
+    <path d="M90 28c16 12 26 30 26 45s-10 33-26 45" opacity="0.65"/>
+  </g>
+
+  <!-- Handheld radio body -->
+  <g transform="translate(34,26)">
+    <rect x="0" y="14" width="40" height="68" rx="8" fill="url(#body)"/>
+    <!-- Antenna -->
+    <rect x="17" y="0" width="6" height="16" rx="3" fill="#9ec5d6"/>
+    <circle cx="20" cy="2" r="3.5" fill="#cfe3ec"/>
+    <!-- Screen -->
+    <rect x="8" y="24" width="24" height="16" rx="3" fill="#152230"/>
+    <rect x="10" y="26" width="20" height="4" rx="1.5" fill="#3d8fa8" opacity="0.85"/>
+    <!-- LED -->
+    <circle cx="30" cy="48" r="3.2" fill="#e8a838"/>
+    <!-- Keypad dots -->
+    <g fill="#152230" opacity="0.55">
+      <circle cx="12" cy="58" r="2.2"/>
+      <circle cx="20" cy="58" r="2.2"/>
+      <circle cx="28" cy="58" r="2.2"/>
+      <circle cx="12" cy="66" r="2.2"/>
+      <circle cx="20" cy="66" r="2.2"/>
+      <circle cx="28" cy="66" r="2.2"/>
+    </g>
+    <!-- PTT side nub -->
+    <rect x="-4" y="34" width="5" height="14" rx="2" fill="#6a97ab"/>
+  </g>
+</svg>
