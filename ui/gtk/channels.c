@@ -442,6 +442,158 @@ static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 		open_edit_dialog(st, ch, 0);
 }
 
+static int remap_int(int v, int a, int b)
+{
+	if (v == a)
+		return b;
+	if (v == b)
+		return a;
+	return v;
+}
+
+/* Keep zone/scan memberships pointing at the same logical channels after a slot swap. */
+static void remap_channel_slot_refs(AppState *st, int a, int b)
+{
+	const struct cps_backend *be;
+
+	if (!st->session || !st->session->backend || a == b)
+		return;
+	be = st->session->backend;
+
+	if (be->list_zones && be->put_zone) {
+		struct cps_zone *zones = g_new0(struct cps_zone, 256);
+		int n = be->list_zones(st->session, zones, 256);
+		for (int i = 0; i < n; i++) {
+			int changed = 0;
+			for (int j = 0; j < zones[i].nchannels; j++) {
+				int v = remap_int(zones[i].channels[j], a, b);
+				if (v != zones[i].channels[j]) {
+					zones[i].channels[j] = v;
+					changed = 1;
+				}
+			}
+			if (changed)
+				(void)be->put_zone(st->session, &zones[i]);
+		}
+		g_free(zones);
+	}
+
+	if (be->list_scan_lists && be->put_scan_list) {
+		struct cps_scan_list *scans = g_new0(struct cps_scan_list, 256);
+		int n = be->list_scan_lists(st->session, scans, 256);
+		for (int i = 0; i < n; i++) {
+			int changed = 0;
+			for (int j = 0; j < scans[i].nmembers; j++) {
+				int v = remap_int(scans[i].members[j], a, b);
+				if (v != scans[i].members[j]) {
+					scans[i].members[j] = v;
+					changed = 1;
+				}
+			}
+			if (changed)
+				(void)be->put_scan_list(st->session, &scans[i]);
+		}
+		g_free(scans);
+	}
+}
+
+static int swap_channel_slots(AppState *st, int na, int nb)
+{
+	struct cps_channel a, b;
+	const struct cps_backend *be;
+
+	if (!st->session || !st->session->backend || na < 1 || nb < 1 || na == nb)
+		return -1;
+	be = st->session->backend;
+	if (!be->get_channel || !be->put_channel)
+		return -1;
+	if (be->get_channel(st->session, na, &a) != 0)
+		return -1;
+	if (be->get_channel(st->session, nb, &b) != 0)
+		return -1;
+	a.number = nb;
+	b.number = na;
+	if (be->put_channel(st->session, &a) != 0)
+		return -1;
+	if (be->put_channel(st->session, &b) != 0)
+		return -1;
+	remap_channel_slot_refs(st, na, nb);
+	return 0;
+}
+
+static GtkListBoxRow *selected_channel_row(GtkListBox *list)
+{
+	GtkListBoxRow *row = gtk_list_box_get_selected_row(list);
+	if (!row || !g_object_get_data(G_OBJECT(row), "channel"))
+		return NULL;
+	return row;
+}
+
+static void select_channel_number(GtkListBox *list, int number)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(list)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		struct cps_channel *ch;
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		ch = g_object_get_data(G_OBJECT(child), "channel");
+		if (ch && ch->number == number) {
+			gtk_list_box_select_row(list, GTK_LIST_BOX_ROW(child));
+			gtk_widget_grab_focus(child);
+			return;
+		}
+	}
+}
+
+static void on_move_channel(AppState *st, int delta)
+{
+	GtkListBox *list;
+	GtkListBoxRow *row, *other;
+	struct cps_channel *a, *b;
+	int na, nb, idx;
+
+	list = g_object_get_data(G_OBJECT(st->channels_host), "channel-list");
+	if (!list)
+		return;
+	row = selected_channel_row(list);
+	if (!row)
+		return;
+	idx = gtk_list_box_row_get_index(row);
+	other = gtk_list_box_get_row_at_index(list, idx + delta);
+	if (!other)
+		return;
+	a = g_object_get_data(G_OBJECT(row), "channel");
+	b = g_object_get_data(G_OBJECT(other), "channel");
+	if (!a || !b)
+		return;
+	na = a->number;
+	nb = b->number;
+	if (swap_channel_slots(st, na, nb) != 0) {
+		cps_gtk_toast(st, "Failed to move channel");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_channels_reload(st);
+	list = g_object_get_data(G_OBJECT(st->channels_host), "channel-list");
+	if (list)
+		select_channel_number(list, nb); /* channel data now lives in neighbor slot */
+	cps_gtk_set_status(st, "Moved CH%03d ↔ CH%03d", na, nb);
+}
+
+static void on_channel_move_up(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_channel(data, -1);
+}
+
+static void on_channel_move_down(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_channel(data, 1);
+}
+
 static void on_add_channel(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
@@ -530,6 +682,14 @@ void cps_gtk_channels_reload(AppState *st)
 	g_signal_connect(add, "clicked", G_CALLBACK(on_add_channel), st);
 	gtk_box_append(GTK_BOX(toolbar), add);
 	{
+		GtkWidget *up = gtk_button_new_with_label("Move up");
+		GtkWidget *down = gtk_button_new_with_label("Move down");
+		g_signal_connect(up, "clicked", G_CALLBACK(on_channel_move_up), st);
+		g_signal_connect(down, "clicked", G_CALLBACK(on_channel_move_down), st);
+		gtk_box_append(GTK_BOX(toolbar), up);
+		gtk_box_append(GTK_BOX(toolbar), down);
+	}
+	{
 		char summary[64];
 		snprintf(summary, sizeof(summary), "%d channel%s", n, n == 1 ? "" : "s");
 		gtk_box_append(GTK_BOX(toolbar), gtk_label_new(summary));
@@ -543,6 +703,7 @@ void cps_gtk_channels_reload(AppState *st)
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
 	g_signal_connect(list, "row-activated", G_CALLBACK(on_row_activated), st);
+	g_object_set_data(G_OBJECT(st->channels_host), "channel-list", list);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
 	cps_gtk_table_list_header(GTK_LIST_BOX(list), cols, ncols);

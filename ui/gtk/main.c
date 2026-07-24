@@ -585,6 +585,14 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 			return;
 	}
 
+	/* write_allowed may have dropped the fd after an AnyTone END. */
+	if (st->session->fd < 0) {
+		if (!b->connect || b->connect(st->session, NULL) != 0) {
+			cps_gtk_toast(st, "Radio reconnecting — try Write again in a few seconds");
+			return;
+		}
+	}
+
 	start_io_job(st, st->session, b, NULL, 1);
 }
 

@@ -66,6 +66,15 @@ static int with_program_mode(int fd, int (*fn)(int fd, void *ctx), void *ctx)
 	return rc;
 }
 
+/* END reboots the radio and invalidates the ACM handle — always drop it. */
+static void at_drop_fd(struct cps_session *s)
+{
+	if (!s || s->fd < 0)
+		return;
+	cps_serial_close(s->fd);
+	s->fd = -1;
+}
+
 /*
  * AnyTone END reboots the radio and tears down the USB ACM. Wait for the old
  * node to vanish, then for a matching ACM to reappear (often 10–20s).
@@ -200,15 +209,22 @@ static int at_connect(struct cps_session *s, const char *device)
 	if (!s)
 		return -1;
 	if (!device || !device[0]) {
-		if (at_probe(path, sizeof(path)) != 0)
-			return -1;
+		if (at_probe(path, sizeof(path)) != 0) {
+			/* Common after a prior END while the radio is rebooting. */
+			if (at_wait_usb_reconnect(path, sizeof(path)) != 0)
+				return -1;
+		} else {
+			(void)cps_serial_wait_device(path, 3000);
+		}
 		device = path;
 	}
-	if (s->fd >= 0) {
-		cps_serial_close(s->fd);
-		s->fd = -1;
-	}
+	at_drop_fd(s);
 	s->fd = cps_serial_open(device, 115200);
+	if (s->fd < 0) {
+		if (at_wait_usb_reconnect(path, sizeof(path)) != 0)
+			return -1;
+		s->fd = cps_serial_open(path, 115200);
+	}
 	return s->fd < 0 ? -1 : 0;
 }
 
@@ -245,8 +261,11 @@ static int at_identify_session(struct cps_session *s, struct cps_identity *id)
 		return 0;
 	}
 
-	if (with_program_mode(s->fd, do_identify, &ctx) != 0)
+	if (with_program_mode(s->fd, do_identify, &ctx) != 0) {
+		at_drop_fd(s);
 		return -1;
+	}
+	at_drop_fd(s);
 
 	if (priv)
 		snprintf(priv->radio_model, sizeof(priv->radio_model), "%s", ctx.info.model);
@@ -311,7 +330,7 @@ static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	struct at_priv *priv = at_priv(s);
 	struct at_dump_ctx ctx;
 
-	if (!s || !priv || s->fd < 0)
+	if (!s || !priv)
 		return -1;
 
 	ctx.priv = priv;
@@ -320,8 +339,13 @@ static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 
 	/* Retry once or twice across USB reconnect after a prior END reboot. */
 	for (int attempt = 0; attempt < 3; attempt++) {
-		if (with_program_mode(s->fd, do_dump, &ctx) == 0)
+		if (s->fd < 0 && at_connect(s, NULL) != 0)
+			return -1;
+		if (with_program_mode(s->fd, do_dump, &ctx) == 0) {
+			at_drop_fd(s);
 			return 0;
+		}
+		at_drop_fd(s);
 		if (attempt == 2)
 			break;
 		if (at_reopen(s) != 0)
@@ -345,28 +369,55 @@ static int at_write_allowed(struct cps_session *s, char *err, size_t err_sz)
 			snprintf(err, err_sz, "ATCP image has no segments");
 		return -1;
 	}
-	if (s->fd < 0) {
-		if (err && err_sz)
-			snprintf(err, err_sz, "no radio device open");
-		return -1;
-	}
 
-	if (with_program_mode(s->fd, do_identify, &ctx) != 0) {
-		if (err && err_sz)
-			snprintf(err, err_sz, "identify failed during write check");
-		return -1;
-	}
-	snprintf(priv->radio_model, sizeof(priv->radio_model), "%s", ctx.info.model);
-
-	if (strcmp(ctx.info.model, priv->image.model) != 0) {
-		if (err && err_sz) {
-			snprintf(err, err_sz,
-				 "model mismatch: radio=%s image=%s (use --force to override)",
-				 ctx.info.model, priv->image.model);
+	/*
+	 * After Read, radio_model is already known and END left the ACM dead.
+	 * Skip a live identify (another PROGRAM/END) — just drop any stale fd
+	 * so Write reconnects before restore.
+	 */
+	if (priv->radio_model[0]) {
+		at_drop_fd(s);
+		if (strcmp(priv->radio_model, priv->image.model) != 0) {
+			if (err && err_sz) {
+				snprintf(err, err_sz,
+					 "model mismatch: radio=%s image=%s (use --force to override)",
+					 priv->radio_model, priv->image.model);
+			}
+			return -1;
 		}
-		return -1;
+		return 0;
 	}
-	return 0;
+
+	/* File import → write: identify once to confirm model, then drop fd. */
+	for (int attempt = 0; attempt < 3; attempt++) {
+		if (s->fd < 0 && at_connect(s, NULL) != 0) {
+			if (err && err_sz)
+				snprintf(err, err_sz, "no radio device open");
+			return -1;
+		}
+		if (with_program_mode(s->fd, do_identify, &ctx) == 0) {
+			at_drop_fd(s);
+			snprintf(priv->radio_model, sizeof(priv->radio_model), "%s",
+				 ctx.info.model);
+			if (strcmp(ctx.info.model, priv->image.model) != 0) {
+				if (err && err_sz) {
+					snprintf(err, err_sz,
+						 "model mismatch: radio=%s image=%s (use --force to override)",
+						 ctx.info.model, priv->image.model);
+				}
+				return -1;
+			}
+			return 0;
+		}
+		at_drop_fd(s);
+		if (attempt == 2)
+			break;
+		if (at_reopen(s) != 0)
+			break;
+	}
+	if (err && err_sz)
+		snprintf(err, err_sz, "identify failed during write check");
+	return -1;
 }
 
 struct at_restore_ctx {
@@ -387,13 +438,27 @@ static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	struct at_priv *priv = at_priv(s);
 	struct at_restore_ctx ctx;
 
-	if (!s || !priv || !priv->have_image || s->fd < 0)
+	if (!s || !priv || !priv->have_image)
 		return -1;
 
 	ctx.priv = priv;
 	ctx.cb = cb;
 	ctx.ud = ud;
-	return with_program_mode(s->fd, do_restore, &ctx);
+
+	for (int attempt = 0; attempt < 3; attempt++) {
+		if (s->fd < 0 && at_connect(s, NULL) != 0)
+			return -1;
+		if (with_program_mode(s->fd, do_restore, &ctx) == 0) {
+			at_drop_fd(s);
+			return 0;
+		}
+		at_drop_fd(s);
+		if (attempt == 2)
+			break;
+		if (at_reopen(s) != 0)
+			return -1;
+	}
+	return -1;
 }
 
 static int at_import_file(struct cps_session *s, const char *path)

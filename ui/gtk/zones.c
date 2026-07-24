@@ -104,6 +104,63 @@ static void on_zone_remove(GtkButton *btn, gpointer data)
 	rebuild_available(ctx);
 }
 
+static void on_zone_member_move(ZoneEdit *ctx, int delta)
+{
+	GtkListBoxRow *row = gtk_list_box_get_selected_row(ctx->members);
+	int nums[CPS_MAX_ZONE_CHANNELS];
+	int n = 0, idx = -1, sel_num = 0;
+	GtkWidget *child;
+
+	if (!row)
+		return;
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		nums[n] = row_ch_number(GTK_LIST_BOX_ROW(child));
+		if (GTK_LIST_BOX_ROW(child) == row)
+			idx = n;
+		n++;
+		if (n >= CPS_MAX_ZONE_CHANNELS)
+			break;
+	}
+	if (idx < 0 || idx + delta < 0 || idx + delta >= n)
+		return;
+
+	{
+		int tmp = nums[idx];
+		nums[idx] = nums[idx + delta];
+		nums[idx + delta] = tmp;
+		sel_num = nums[idx + delta];
+	}
+
+	clear_list_box(ctx->members);
+	for (int i = 0; i < n; i++)
+		append_chan_row(ctx->members, nums[i], chan_name(ctx, nums[i]));
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		if (GTK_IS_LIST_BOX_ROW(child) &&
+		    row_ch_number(GTK_LIST_BOX_ROW(child)) == sel_num) {
+			gtk_list_box_select_row(ctx->members, GTK_LIST_BOX_ROW(child));
+			break;
+		}
+	}
+}
+
+static void on_zone_member_up(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_zone_member_move(data, -1);
+}
+
+static void on_zone_member_down(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_zone_member_move(data, 1);
+}
+
 static void collect_members(ZoneEdit *ctx, struct cps_zone *z)
 {
 	GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members));
@@ -238,7 +295,7 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 	mem_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 	gtk_widget_set_hexpand(mem_box, TRUE);
 	gtk_widget_set_vexpand(mem_box, TRUE);
-	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("Members"));
+	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("In zone (order)"));
 	mem_scroll = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(mem_scroll, TRUE);
 	gtk_widget_set_size_request(mem_scroll, 220, 280);
@@ -248,6 +305,16 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(mem_scroll),
 				      GTK_WIDGET(ctx->members));
 	gtk_box_append(GTK_BOX(mem_box), mem_scroll);
+	{
+		GtkWidget *order = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+		GtkWidget *up = gtk_button_new_with_label("Move up");
+		GtkWidget *down = gtk_button_new_with_label("Move down");
+		g_signal_connect(up, "clicked", G_CALLBACK(on_zone_member_up), ctx);
+		g_signal_connect(down, "clicked", G_CALLBACK(on_zone_member_down), ctx);
+		gtk_box_append(GTK_BOX(order), up);
+		gtk_box_append(GTK_BOX(order), down);
+		gtk_box_append(GTK_BOX(mem_box), order);
+	}
 	gtk_box_append(GTK_BOX(lists), mem_box);
 
 	for (int i = 0; i < z->nchannels && i < CPS_MAX_ZONE_CHANNELS; i++) {
@@ -280,6 +347,104 @@ static void on_zone_row(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 	z = g_object_get_data(G_OBJECT(row), "zone");
 	if (z)
 		open_zone_dialog(data, z, 0);
+}
+
+static void on_add_zone(GtkButton *btn, gpointer data);
+
+static int swap_zone_slots(AppState *st, int na, int nb)
+{
+	struct cps_zone a, b;
+	const struct cps_backend *be;
+
+	if (!st->session || !st->session->backend || na < 1 || nb < 1 || na == nb)
+		return -1;
+	be = st->session->backend;
+	if (!be->get_zone || !be->put_zone)
+		return -1;
+	if (be->get_zone(st->session, na, &a) != 0)
+		return -1;
+	if (be->get_zone(st->session, nb, &b) != 0)
+		return -1;
+	a.number = nb;
+	b.number = na;
+	if (be->put_zone(st->session, &a) != 0)
+		return -1;
+	if (be->put_zone(st->session, &b) != 0)
+		return -1;
+	return 0;
+}
+
+static GtkListBoxRow *selected_zone_row(GtkListBox *list)
+{
+	GtkListBoxRow *row = gtk_list_box_get_selected_row(list);
+	if (!row || !g_object_get_data(G_OBJECT(row), "zone"))
+		return NULL;
+	return row;
+}
+
+static void select_zone_number(GtkListBox *list, int number)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(list)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		struct cps_zone *z;
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		z = g_object_get_data(G_OBJECT(child), "zone");
+		if (z && z->number == number) {
+			gtk_list_box_select_row(list, GTK_LIST_BOX_ROW(child));
+			gtk_widget_grab_focus(child);
+			return;
+		}
+	}
+}
+
+static void on_move_zone(AppState *st, int delta)
+{
+	GtkListBox *list;
+	GtkListBoxRow *row, *other;
+	struct cps_zone *a, *b;
+	int na, nb, idx;
+
+	list = g_object_get_data(G_OBJECT(st->zones_host), "zone-list");
+	if (!list)
+		return;
+	row = selected_zone_row(list);
+	if (!row)
+		return;
+	idx = gtk_list_box_row_get_index(row);
+	other = gtk_list_box_get_row_at_index(list, idx + delta);
+	if (!other)
+		return;
+	a = g_object_get_data(G_OBJECT(row), "zone");
+	b = g_object_get_data(G_OBJECT(other), "zone");
+	if (!a || !b)
+		return;
+	na = a->number;
+	nb = b->number;
+	if (swap_zone_slots(st, na, nb) != 0) {
+		cps_gtk_toast(st, "Failed to move zone");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_zones_reload(st);
+	list = g_object_get_data(G_OBJECT(st->zones_host), "zone-list");
+	if (list)
+		select_zone_number(list, nb);
+	cps_gtk_set_status(st, "Moved zone %03d ↔ %03d", na, nb);
+}
+
+static void on_zone_move_up(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_zone(data, -1);
+}
+
+static void on_zone_move_down(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_zone(data, 1);
 }
 
 static void on_add_zone(GtkButton *btn, gpointer data)
@@ -351,6 +516,14 @@ void cps_gtk_zones_reload(AppState *st)
 		gtk_box_append(GTK_BOX(toolbar), add);
 	}
 	{
+		GtkWidget *up = gtk_button_new_with_label("Move up");
+		GtkWidget *down = gtk_button_new_with_label("Move down");
+		g_signal_connect(up, "clicked", G_CALLBACK(on_zone_move_up), st);
+		g_signal_connect(down, "clicked", G_CALLBACK(on_zone_move_down), st);
+		gtk_box_append(GTK_BOX(toolbar), up);
+		gtk_box_append(GTK_BOX(toolbar), down);
+	}
+	{
 		char summary[48];
 		snprintf(summary, sizeof(summary), "%d zone%s", n, n == 1 ? "" : "s");
 		gtk_box_append(GTK_BOX(toolbar), gtk_label_new(summary));
@@ -360,9 +533,11 @@ void cps_gtk_zones_reload(AppState *st)
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
 	list = gtk_list_box_new();
+	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
 	if (st->session->backend->put_zone)
 		g_signal_connect(list, "row-activated", G_CALLBACK(on_zone_row), st);
+	g_object_set_data(G_OBJECT(st->zones_host), "zone-list", list);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 
 	{
