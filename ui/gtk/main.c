@@ -718,7 +718,8 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 					G_N_ELEMENTS(actions), st);
 
 	st->win = ADW_APPLICATION_WINDOW(adw_application_window_new(app));
-	gtk_window_set_default_size(GTK_WINDOW(st->win), 1100, 720);
+	gtk_window_set_title(GTK_WINDOW(st->win), "Codeplug Studio");
+	gtk_window_set_default_size(GTK_WINDOW(st->win), 1280, 800);
 	cps_gtk_set_dirty(st, 0);
 
 	st->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
@@ -741,29 +742,33 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	cps_gtk_rx_groups_build(st);
 	cps_gtk_optional_build(st);
 	adw_view_stack_add_titled(st->stack, st->channels_host, "channels", "Channels");
-	/* nicFW uses settings_host; AnyTone uses optional_host (schema). Only one
+	/* nicFW/TYT use settings_host; AnyTone uses optional_host (schema). Only one
 	 * is visible per backend, so both can share the "Settings" label. */
 	adw_view_stack_add_titled(st->stack, st->settings_host, "settings", "Settings");
-	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Band plans");
+	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Bands");
 	adw_view_stack_add_titled(st->stack, st->contacts_host, "contacts", "Contacts");
 	adw_view_stack_add_titled(st->stack, st->zones_host, "zones", "Zones");
 	adw_view_stack_add_titled(st->stack, st->radio_ids_host, "radio-ids", "Radio IDs");
-	adw_view_stack_add_titled(st->stack, st->scan_lists_host, "scan-lists", "Scan lists");
+	adw_view_stack_add_titled(st->stack, st->scan_lists_host, "scan-lists", "Scan");
 	adw_view_stack_add_titled(st->stack, st->rx_groups_host, "rx-groups", "RX groups");
 	adw_view_stack_add_titled(st->stack, st->optional_host, "optional", "Settings");
 
 	switcher = ADW_VIEW_SWITCHER(adw_view_switcher_new());
 	adw_view_switcher_set_stack(switcher, st->stack);
 	adw_view_switcher_set_policy(switcher, ADW_VIEW_SWITCHER_POLICY_WIDE);
-	adw_header_bar_set_title_widget(hb, GTK_WIDGET(switcher));
+	gtk_widget_set_halign(GTK_WIDGET(switcher), GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand(GTK_WIDGET(switcher), TRUE);
+	gtk_widget_set_margin_top(GTK_WIDGET(switcher), 4);
+	gtk_widget_set_margin_bottom(GTK_WIDGET(switcher), 4);
 
 	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
+	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(switcher));
 
 	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	gtk_widget_set_margin_top(content, 12);
+	gtk_widget_set_margin_top(content, 8);
 	gtk_widget_set_margin_bottom(content, 12);
-	gtk_widget_set_margin_start(content, 16);
-	gtk_widget_set_margin_end(content, 16);
+	gtk_widget_set_margin_start(content, 8);
+	gtk_widget_set_margin_end(content, 8);
 
 	st->progress_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 	st->progress = GTK_PROGRESS_BAR(gtk_progress_bar_new());

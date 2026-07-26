@@ -79,4 +79,10 @@ static inline int cps_gtk_is_nicfw(AppState *st)
 	       strcmp(st->session->backend->id, "nicfw") == 0;
 }
 
+static inline int cps_gtk_is_tyt(AppState *st)
+{
+	return st->session && st->session->backend &&
+	       strcmp(st->session->backend->id, "tyt") == 0;
+}
+
 #endif /* CPS_GTK_APP_H */
