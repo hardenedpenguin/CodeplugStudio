@@ -24,6 +24,8 @@ struct at_priv {
 	unsigned chunk_size;
 	char radio_model[8]; /* last identify, for write_allowed */
 	struct at_schema *schema; /* lazy-loaded for optional settings */
+	uint32_t io_mask; /* active parts for in-flight dump/restore */
+	uint32_t io_loaded; /* parts present in image after last read/import */
 };
 
 /* Anytone USB CDC ACM IDs (from qdmr / AnyTone_CPS). */
@@ -298,8 +300,11 @@ static int do_dump(int fd, void *ctx)
 	struct at_dump_ctx *c = ctx;
 	struct at_radio_info info;
 	struct at_progress_ctx pctx = { .cb = c->cb, .ud = c->ud };
-	size_t nreg = 0;
+	size_t nreg = 0, nfilt = 0;
 	const struct at_region *regs;
+	struct at_region *filt = NULL;
+	uint32_t mask = c->priv->io_mask ? c->priv->io_mask : CPS_IO_ALL;
+	int merge = c->priv->have_image && c->priv->image.nseg > 0;
 
 	if (at_identify(fd, &info) != 0)
 		return -1;
@@ -308,50 +313,82 @@ static int do_dump(int fd, void *ctx)
 	if (!regs || nreg == 0)
 		return -1;
 
-	at_image_free(&c->priv->image);
-	at_image_init(&c->priv->image);
+	filt = malloc(nreg * sizeof(*filt));
+	if (!filt)
+		return -1;
+	nfilt = at_regions_filter(regs, nreg, mask, filt, nreg);
+	if (nfilt == 0) {
+		free(filt);
+		return -1;
+	}
+
+	if (!merge) {
+		at_image_free(&c->priv->image);
+		at_image_init(&c->priv->image);
+		c->priv->io_loaded = 0;
+	} else {
+		/* Replace only the parts being re-read. */
+		at_image_drop_parts(&c->priv->image, mask);
+	}
+
 	memcpy(c->priv->image.model, info.model, sizeof(c->priv->image.model));
 	memcpy(c->priv->image.fw_version, info.version,
 	       sizeof(c->priv->image.fw_version));
 	c->priv->image.bands = info.bands;
 	snprintf(c->priv->radio_model, sizeof(c->priv->radio_model), "%s", info.model);
 
-	if (at_dump_regions(fd, regs, nreg, &c->priv->image, c->priv->chunk_size,
-			    at_progress_adapt, &pctx) != 0)
+	if (at_dump_regions(fd, filt, nfilt, &c->priv->image, c->priv->chunk_size,
+			    at_progress_adapt, &pctx) != 0) {
+		free(filt);
 		return -1;
+	}
+	free(filt);
 
 	c->priv->have_image = 1;
+	c->priv->io_loaded |= mask;
 	at_drop_schema(c->priv);
 	return 0;
 }
 
-static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+static int at_read_parts(struct cps_session *s, uint32_t io_mask,
+			 cps_progress_fn cb, void *ud)
 {
 	struct at_priv *priv = at_priv(s);
 	struct at_dump_ctx ctx;
 
 	if (!s || !priv)
 		return -1;
+	if (!io_mask)
+		io_mask = CPS_IO_ALL;
 
+	priv->io_mask = io_mask;
 	ctx.priv = priv;
 	ctx.cb = cb;
 	ctx.ud = ud;
 
-	/* Retry once or twice across USB reconnect after a prior END reboot. */
 	for (int attempt = 0; attempt < 3; attempt++) {
 		if (s->fd < 0 && at_connect(s, NULL) != 0)
 			return -1;
 		if (with_program_mode(s->fd, do_dump, &ctx) == 0) {
 			at_drop_fd(s);
+			priv->io_mask = 0;
 			return 0;
 		}
 		at_drop_fd(s);
 		if (attempt == 2)
 			break;
-		if (at_reopen(s) != 0)
+		if (at_reopen(s) != 0) {
+			priv->io_mask = 0;
 			return -1;
+		}
 	}
+	priv->io_mask = 0;
 	return -1;
+}
+
+static int at_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	return at_read_parts(s, CPS_IO_ALL, cb, ud);
 }
 
 static int at_write_allowed(struct cps_session *s, char *err, size_t err_sz)
@@ -424,26 +461,33 @@ struct at_restore_ctx {
 	struct at_priv *priv;
 	cps_progress_fn cb;
 	void *ud;
+	uint32_t io_mask;
 };
 
 static int do_restore(int fd, void *ctx)
 {
 	struct at_restore_ctx *c = ctx;
 	struct at_progress_ctx pctx = { .cb = c->cb, .ud = c->ud };
-	return at_restore_image(fd, &c->priv->image, at_progress_adapt, &pctx);
+	uint32_t mask = c->io_mask ? c->io_mask : CPS_IO_ALL;
+	return at_restore_image_parts(fd, &c->priv->image, mask, at_progress_adapt,
+				      &pctx);
 }
 
-static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+static int at_write_parts(struct cps_session *s, uint32_t io_mask,
+			  cps_progress_fn cb, void *ud)
 {
 	struct at_priv *priv = at_priv(s);
 	struct at_restore_ctx ctx;
 
 	if (!s || !priv || !priv->have_image)
 		return -1;
+	if (!io_mask)
+		io_mask = CPS_IO_ALL;
 
 	ctx.priv = priv;
 	ctx.cb = cb;
 	ctx.ud = ud;
+	ctx.io_mask = io_mask;
 
 	for (int attempt = 0; attempt < 3; attempt++) {
 		if (s->fd < 0 && at_connect(s, NULL) != 0)
@@ -459,6 +503,11 @@ static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 			return -1;
 	}
 	return -1;
+}
+
+static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	return at_write_parts(s, CPS_IO_ALL, cb, ud);
 }
 
 static int at_import_file(struct cps_session *s, const char *path)
@@ -520,6 +569,9 @@ static int at_import_file(struct cps_session *s, const char *path)
 	if (at_image_load(&priv->image, path) != 0)
 		return -1;
 	priv->have_image = 1;
+	priv->io_loaded = 0;
+	for (uint32_t i = 0; i < priv->image.nseg; i++)
+		priv->io_loaded |= at_addr_io_part(priv->image.segs[i].addr);
 	at_drop_schema(priv);
 	return 0;
 }
@@ -1268,6 +1320,8 @@ const struct cps_backend cps_backend_anytone = {
 	.identify = at_identify_session,
 	.read_all = at_read_all,
 	.write_all = at_write_all,
+	.read_parts = at_read_parts,
+	.write_parts = at_write_parts,
 	.import_file = at_import_file,
 	.export_file = at_export_file,
 	.write_allowed = at_write_allowed,

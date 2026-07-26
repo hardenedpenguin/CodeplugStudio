@@ -136,6 +136,7 @@ typedef struct {
 	char backend_id[32];
 	char device[128];
 	int is_write;
+	uint32_t io_mask; /* 0 = full via read_all/write_all */
 	int result;
 
 	GMutex prog_lock;
@@ -255,8 +256,13 @@ static gboolean io_finished_cb(gpointer data)
 	} else {
 		cps_gtk_set_dirty(st, 0);
 		cps_gtk_refresh_all(st);
-		cps_gtk_set_status(st, "Read complete (%s on %s)", job->backend_id,
-				  job->device);
+		if (job->io_mask && !(job->io_mask & CPS_IO_CONTACTS))
+			cps_gtk_set_status(st,
+					   "Read complete (%s on %s) — digital contacts skipped",
+					   job->backend_id, job->device);
+		else
+			cps_gtk_set_status(st, "Read complete (%s on %s)", job->backend_id,
+					   job->device);
 	}
 
 	g_mutex_clear(&job->prog_lock);
@@ -268,17 +274,27 @@ static gpointer io_thread(gpointer data)
 {
 	IoJob *job = data;
 
-	if (job->is_write)
-		job->result = job->backend->write_all(job->session, progress_from_worker, job);
-	else
+	if (job->is_write) {
+		if (job->io_mask && job->backend->write_parts)
+			job->result = job->backend->write_parts(job->session, job->io_mask,
+							       progress_from_worker, job);
+		else
+			job->result =
+				job->backend->write_all(job->session, progress_from_worker, job);
+	} else if (job->io_mask && job->backend->read_parts) {
+		job->result = job->backend->read_parts(job->session, job->io_mask,
+						       progress_from_worker, job);
+	} else {
 		job->result = job->backend->read_all(job->session, progress_from_worker, job);
+	}
 
 	g_idle_add(io_finished_cb, job);
 	return NULL;
 }
 
 static void start_io_job(AppState *st, struct cps_session *session,
-			 const struct cps_backend *backend, const char *device, int is_write)
+			 const struct cps_backend *backend, const char *device, int is_write,
+			 uint32_t io_mask)
 {
 	IoJob *job = g_new0(IoJob, 1);
 
@@ -286,6 +302,7 @@ static void start_io_job(AppState *st, struct cps_session *session,
 	job->session = session;
 	job->backend = backend;
 	job->is_write = is_write;
+	job->io_mask = io_mask;
 	snprintf(job->backend_id, sizeof(job->backend_id), "%s", backend->id);
 	if (device)
 		snprintf(job->device, sizeof(job->device), "%s", device);
@@ -332,6 +349,36 @@ static char *alert_choose_sync(AppState *st, const char *heading, const char *bo
 	g_main_loop_run(wait.loop);
 	g_main_loop_unref(wait.loop);
 	return wait.response;
+}
+
+/* -1 = cancel, 0 = skip contacts (BASIC), 1 = include contacts (ALL) */
+static int ask_contacts_io(AppState *st, const char *heading, const char *body,
+			   const char *all_label)
+{
+	AdwDialog *dlg = adw_alert_dialog_new(heading, body);
+	AlertWait wait = { 0 };
+	int rc = -1;
+
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "cancel", "Cancel");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "basic", "Skip contacts");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "all", all_label);
+	adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dlg), "basic",
+						 ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dlg), "basic");
+	adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dlg), "cancel");
+
+	wait.loop = g_main_loop_new(NULL, FALSE);
+	adw_alert_dialog_choose(ADW_ALERT_DIALOG(dlg), GTK_WIDGET(st->win), NULL,
+				on_alert_chosen, &wait);
+	g_main_loop_run(wait.loop);
+	g_main_loop_unref(wait.loop);
+
+	if (wait.response && strcmp(wait.response, "basic") == 0)
+		rc = 0;
+	else if (wait.response && strcmp(wait.response, "all") == 0)
+		rc = 1;
+	g_free(wait.response);
+	return rc;
 }
 
 static int confirm_discard(AppState *st)
@@ -503,6 +550,7 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	char dev[128];
 	const struct cps_backend *b = NULL;
 	struct cps_session *s = NULL;
+	uint32_t io_mask = CPS_IO_ALL;
 	(void)a;
 	(void)p;
 
@@ -523,6 +571,18 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 		return;
 	}
 
+	if (b->read_parts) {
+		int choice = ask_contacts_io(
+			st, "Read from radio",
+			"Skip the digital contact database for a much faster read?\n"
+			"Channels, zones, scan lists, and settings are still read.\n"
+			"Contacts already on the radio stay unchanged unless you write them later.",
+			"Read all");
+		if (choice < 0)
+			return;
+		io_mask = choice == 0 ? CPS_IO_BASIC : CPS_IO_ALL;
+	}
+
 	session_close(st);
 	/* AnyTone may still be reconnecting after a prior identify/END. */
 	if (strcmp(b->id, "anytone") == 0)
@@ -540,7 +600,7 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	g_free(st->path);
 	st->path = NULL;
 
-	start_io_job(st, s, b, dev, 0);
+	start_io_job(st, s, b, dev, 0, io_mask);
 }
 
 static int ask_force(AppState *st, const char *err)
@@ -562,6 +622,7 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 	AppState *st = data;
 	const struct cps_backend *b;
 	char err[320];
+	uint32_t io_mask = CPS_IO_ALL;
 	(void)a;
 	(void)p;
 
@@ -593,7 +654,18 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 		}
 	}
 
-	start_io_job(st, st->session, b, NULL, 1);
+	if (b->write_parts) {
+		int choice = ask_contacts_io(
+			st, "Write to radio",
+			"Also write the digital contact database?\n"
+			"Skip leaves contacts already on the radio unchanged.",
+			"Write all");
+		if (choice < 0)
+			return;
+		io_mask = choice == 0 ? CPS_IO_BASIC : CPS_IO_ALL;
+	}
+
+	start_io_job(st, st->session, b, NULL, 1, io_mask);
 }
 
 static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)

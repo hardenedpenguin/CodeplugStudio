@@ -15,8 +15,8 @@ static void usage(const char *argv0)
 		"Usage:\n"
 		"  %s backends                         List radio backends\n"
 		"  %s detect                           Probe USB ports per backend\n"
-		"  %s dump -o FILE.{h3cp,atcp} [-d DEV] [-b BACKEND]\n"
-		"  %s restore -i FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--force]\n"
+		"  %s dump -o FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--no-contacts]\n"
+		"  %s restore -i FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
 		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
 		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
 		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
@@ -24,7 +24,9 @@ static void usage(const char *argv0)
 		"  %s version                          Print version\n"
 		"  %s help                             This help\n\n"
 		"File extension picks the backend when -b is omitted "
-		"(.h3cp→nicfw, .atcp→anytone).\n",
+		"(.h3cp→nicfw, .atcp→anytone).\n"
+		"--no-contacts skips the digital contact DB on AnyTone read/write "
+		"(faster; leaves radio contacts unchanged on write).\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
 		argv0, argv0, argv0, argv0);
 }
@@ -144,12 +146,14 @@ static int cmd_identify(const char *backend_id, const char *device)
 	return 0;
 }
 
-static int cmd_dump(const char *backend_id, const char *device, const char *out_path)
+static int cmd_dump(const char *backend_id, const char *device, const char *out_path,
+		    int no_contacts)
 {
 	char dev[128];
 	struct cps_session *s = NULL;
 	const struct cps_backend *b;
 	const char *id = backend_id;
+	uint32_t mask = no_contacts ? CPS_IO_BASIC : CPS_IO_ALL;
 
 	if (!out_path || !out_path[0]) {
 		fprintf(stderr, "dump requires -o FILE\n");
@@ -167,8 +171,15 @@ static int cmd_dump(const char *backend_id, const char *device, const char *out_
 		fprintf(stderr, "failed to open device\n");
 		return 1;
 	}
-	fprintf(stderr, "Reading codeplug via %s...\n", b->id);
-	if (b->read_all(s, progress_stderr, NULL) != 0) {
+	fprintf(stderr, "Reading codeplug via %s%s...\n", b->id,
+		no_contacts ? " (no contacts)" : "");
+	if (b->read_parts) {
+		if (b->read_parts(s, mask, progress_stderr, NULL) != 0) {
+			fprintf(stderr, "read failed\n");
+			b->close(s);
+			return 1;
+		}
+	} else if (b->read_all(s, progress_stderr, NULL) != 0) {
 		fprintf(stderr, "read failed\n");
 		b->close(s);
 		return 1;
@@ -184,13 +195,14 @@ static int cmd_dump(const char *backend_id, const char *device, const char *out_
 }
 
 static int cmd_restore(const char *backend_id, const char *device, const char *in_path,
-		       int force)
+		       int force, int no_contacts)
 {
 	char dev[128];
 	char err[320];
 	struct cps_session *s = NULL;
 	const struct cps_backend *b;
 	const char *id = backend_id;
+	uint32_t mask = no_contacts ? CPS_IO_BASIC : CPS_IO_ALL;
 
 	if (!in_path || !in_path[0]) {
 		fprintf(stderr, "restore requires -i FILE\n");
@@ -218,8 +230,15 @@ static int cmd_restore(const char *backend_id, const char *device, const char *i
 		b->close(s);
 		return 1;
 	}
-	fprintf(stderr, "Writing codeplug via %s...\n", b->id);
-	if (b->write_all(s, progress_stderr, NULL) != 0) {
+	fprintf(stderr, "Writing codeplug via %s%s...\n", b->id,
+		no_contacts ? " (no contacts)" : "");
+	if (b->write_parts) {
+		if (b->write_parts(s, mask, progress_stderr, NULL) != 0) {
+			fprintf(stderr, "write failed\n");
+			b->close(s);
+			return 1;
+		}
+	} else if (b->write_all(s, progress_stderr, NULL) != 0) {
 		fprintf(stderr, "write failed\n");
 		b->close(s);
 		return 1;
@@ -333,6 +352,7 @@ int main(int argc, char **argv)
 	const char *in_path = NULL;
 	const char *out_path = NULL;
 	int force = 0;
+	int no_contacts = 0;
 
 	if (strcmp(cmd, "help") == 0 || strcmp(cmd, "-h") == 0 ||
 	    strcmp(cmd, "--help") == 0) {
@@ -359,11 +379,12 @@ int main(int argc, char **argv)
 			{ "input", required_argument, 0, 'i' },
 			{ "output", required_argument, 0, 'o' },
 			{ "force", no_argument, 0, 'f' },
+			{ "no-contacts", no_argument, 0, 'n' },
 			{ 0, 0, 0, 0 },
 		};
 		optind = 2;
 		int c;
-		while ((c = getopt_long(argc, argv, "d:b:i:o:f", longopts, NULL)) != -1) {
+		while ((c = getopt_long(argc, argv, "d:b:i:o:fn", longopts, NULL)) != -1) {
 			switch (c) {
 			case 'd':
 				device = optarg;
@@ -380,6 +401,9 @@ int main(int argc, char **argv)
 			case 'f':
 				force = 1;
 				break;
+			case 'n':
+				no_contacts = 1;
+				break;
 			default:
 				usage(argv[0]);
 				return 2;
@@ -387,9 +411,9 @@ int main(int argc, char **argv)
 		}
 
 		if (strcmp(cmd, "dump") == 0)
-			return cmd_dump(backend_id, device, out_path);
+			return cmd_dump(backend_id, device, out_path, no_contacts);
 		if (strcmp(cmd, "restore") == 0)
-			return cmd_restore(backend_id, device, in_path, force);
+			return cmd_restore(backend_id, device, in_path, force, no_contacts);
 		if (strcmp(cmd, "export") == 0)
 			return cmd_export(backend_id, in_path, out_path);
 		if (strcmp(cmd, "import") == 0)

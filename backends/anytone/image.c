@@ -1,4 +1,5 @@
 #include "image.h"
+#include "cps_backend.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -190,22 +191,114 @@ int at_dump_regions(int fd, const struct at_region *regions, size_t nregions,
 int at_restore_image(int fd, const struct at_image *img,
                      at_progress_fn progress, void *ud)
 {
-    uint64_t total = 0, done = 0;
-    for (uint32_t i = 0; i < img->nseg; i++)
-        total += img->segs[i].size;
+    return at_restore_image_parts(fd, img, CPS_IO_ALL, progress, ud);
+}
 
-    for (uint32_t i = 0; i < img->nseg; i++) {
-        if (at_mem_write(fd, img->segs[i].addr, img->segs[i].data,
-                         img->segs[i].size) != 0) {
-            fprintf(stderr, "write failed at 0x%08x (%u bytes)\n",
-                    img->segs[i].addr, img->segs[i].size);
-            return -1;
-        }
-        done += img->segs[i].size;
-        if (progress)
-            progress(done, total, ud);
-    }
-    return 0;
+/*
+ * Address → I/O class. Contact banks dominate dump time (~2.5 MiB on D878UV2).
+ * Ranges follow memmap_d878uv*_v400.inc / codeplug.c offsets.
+ */
+uint32_t at_addr_io_part(uint32_t addr)
+{
+	if (addr >= 0x00800000u && addr < 0x01000000u)
+		return CPS_IO_CHANNELS;
+	if (addr == 0x024C1500u)
+		return CPS_IO_CHANNELS;
+
+	if (addr == 0x01000000u || addr == 0x024C1300u || addr == 0x02500100u ||
+	    addr == 0x02540000u)
+		return CPS_IO_ZONES;
+	/* Zone channel list banks also sit near 0x01000000 */
+	if (addr >= 0x01000000u && addr < 0x01040000u)
+		return CPS_IO_ZONES;
+
+	if (addr >= 0x01080000u && addr < 0x01500000u)
+		return CPS_IO_SCAN_LISTS;
+
+	/* Digital contact index / bitmap / banks */
+	if (addr >= 0x02600000u && addr < 0x02900000u)
+		return CPS_IO_CONTACTS;
+	/* Analog DTMF contacts */
+	if (addr >= 0x02900100u && addr < 0x02980000u)
+		return CPS_IO_CONTACTS;
+
+	if (addr >= 0x02980000u && addr < 0x02A00000u)
+		return CPS_IO_RX_GROUPS;
+
+	if (addr >= 0x02580000u && addr < 0x025C0000u)
+		return CPS_IO_RADIO_IDS;
+
+	/* Settings / APRS / boot / roaming / leftover */
+	if (addr >= 0x01040000u && addr < 0x01080000u)
+		return CPS_IO_SETTINGS; /* roaming */
+	if (addr >= 0x02000000u && addr < 0x02600000u)
+		return CPS_IO_SETTINGS;
+
+	return CPS_IO_MISC;
+}
+
+size_t at_regions_filter(const struct at_region *in, size_t nin, uint32_t io_mask,
+			 struct at_region *out, size_t out_cap)
+{
+	size_t n = 0;
+
+	if (!in || !out || !io_mask)
+		return 0;
+	for (size_t i = 0; i < nin; i++) {
+		if ((at_addr_io_part(in[i].addr) & io_mask) == 0)
+			continue;
+		if (n >= out_cap)
+			break;
+		out[n++] = in[i];
+	}
+	return n;
+}
+
+void at_image_drop_parts(struct at_image *img, uint32_t io_mask)
+{
+	uint32_t w = 0;
+
+	if (!img || !img->segs || !io_mask)
+		return;
+	for (uint32_t i = 0; i < img->nseg; i++) {
+		if ((at_addr_io_part(img->segs[i].addr) & io_mask) != 0) {
+			free(img->segs[i].data);
+			continue;
+		}
+		if (w != i)
+			img->segs[w] = img->segs[i];
+		w++;
+	}
+	img->nseg = w;
+}
+
+int at_restore_image_parts(int fd, const struct at_image *img, uint32_t io_mask,
+			   at_progress_fn progress, void *ud)
+{
+	uint64_t total = 0, done = 0;
+
+	if (!img || !io_mask)
+		return -1;
+
+	for (uint32_t i = 0; i < img->nseg; i++) {
+		if ((at_addr_io_part(img->segs[i].addr) & io_mask) != 0)
+			total += img->segs[i].size;
+	}
+
+	for (uint32_t i = 0; i < img->nseg; i++) {
+		if ((at_addr_io_part(img->segs[i].addr) & io_mask) == 0)
+			continue;
+		if (at_mem_write(fd, img->segs[i].addr, img->segs[i].data,
+				 img->segs[i].size) != 0) {
+			fprintf(stderr, "write failed at 0x%08x (%u bytes)\n",
+				img->segs[i].addr, img->segs[i].size);
+			return -1;
+		}
+		done += img->segs[i].size;
+		if (progress)
+			progress(done, total ? total : 1, ud);
+	}
+	return 0;
 }
 
 #include "memmap_d878uv.inc"

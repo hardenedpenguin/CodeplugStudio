@@ -34,10 +34,20 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Channel digital fields** — color code, timeslot, RX only
 - [x] **Optional settings (schema)** — APRS/GPS/Boot/… section editor via JSON schema
 - [x] **Capability-gated tabs** — ViewStack pages hidden when backend lacks the feature
+- [x] **AnyTone selective I/O** — skip digital contacts on Read/Write (`CPS_IO_BASIC` / `--no-contacts`)
 
 ## Next (in order)
 
-1. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+1. [ ] **TYT / Retevis backend** (MD-UV380/390, MD-390, MD-2017) — C port from QDMR + editcp `codeplugs.json` (HID/DFU, not ACM)
+2. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
+3. [ ] BTECH DM-1701 / DMR-6x2 / Baofeng DM-32UV
+4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+
+## Radio roadmap notes
+
+- QDMR has **no JSON schemas**; layouts are C++ `*_codeplug.cc`. Editcp has reusable `codeplugs.json` for TYT.
+- New backends: pure C under `backends/<id>/`, register in `cps_backends.c` — do **not** link Qt/libqdmr.
+- AnyTone now supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
 
 ## Explicitly not done
 
@@ -46,6 +56,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
+- TYT / Radioddity / BTECH backends (see Next)
 
 ## How to verify right now
 

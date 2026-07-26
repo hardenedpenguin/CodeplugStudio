@@ -23,6 +23,28 @@ enum cps_capability {
 	CPS_CAP_RX_GROUPS = 1u << 10,
 };
 
+/*
+ * Selective radio I/O masks for backends that support partial dump/restore
+ * (AnyTone). Unimplemented backends ignore these and treat read/write as full.
+ *
+ * CPS_IO_BASIC skips the digital contact DB (~2.5 MiB on D878) — radio keeps
+ * existing contacts when those segments are not written.
+ */
+enum cps_io_part {
+	CPS_IO_CHANNELS = 1u << 0,
+	CPS_IO_ZONES = 1u << 1,
+	CPS_IO_SCAN_LISTS = 1u << 2,
+	CPS_IO_CONTACTS = 1u << 3, /* digital (and analog DTMF) contact banks */
+	CPS_IO_RX_GROUPS = 1u << 4,
+	CPS_IO_RADIO_IDS = 1u << 5,
+	CPS_IO_SETTINGS = 1u << 6,
+	CPS_IO_MISC = 1u << 7,
+};
+#define CPS_IO_BASIC                                                               \
+	(CPS_IO_CHANNELS | CPS_IO_ZONES | CPS_IO_SCAN_LISTS | CPS_IO_RX_GROUPS |   \
+	 CPS_IO_RADIO_IDS | CPS_IO_SETTINGS | CPS_IO_MISC)
+#define CPS_IO_ALL (CPS_IO_BASIC | CPS_IO_CONTACTS)
+
 struct cps_identity {
 	char vendor[32];
 	char model[32];
@@ -153,6 +175,11 @@ struct cps_backend {
 	int (*identify)(struct cps_session *s, struct cps_identity *id);
 	int (*read_all)(struct cps_session *s, cps_progress_fn cb, void *ud);
 	int (*write_all)(struct cps_session *s, cps_progress_fn cb, void *ud);
+	/* Optional partial I/O; NULL → use read_all / write_all (full image). */
+	int (*read_parts)(struct cps_session *s, uint32_t io_mask,
+			  cps_progress_fn cb, void *ud);
+	int (*write_parts)(struct cps_session *s, uint32_t io_mask,
+			   cps_progress_fn cb, void *ud);
 	int (*import_file)(struct cps_session *s, const char *path);
 	int (*export_file)(struct cps_session *s, const char *path);
 	int (*write_allowed)(struct cps_session *s, char *err, size_t err_sz);
