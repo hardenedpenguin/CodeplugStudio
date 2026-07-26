@@ -1,0 +1,295 @@
+#include "codeplug.h"
+#include "util.h"
+
+#include <string.h>
+
+static int ch_valid(const uint8_t *raw)
+{
+	uint16_t c0 = tyt_u16_le(raw + 0x20);
+	return c0 != 0 && c0 != 0xffff;
+}
+
+static void ch_from_raw(const uint8_t *raw, int number, struct cps_channel *out)
+{
+	uint8_t b0 = raw[0], b1 = raw[1], b4 = raw[4];
+	int mode = tyt_get_bits(b0, 0, 2);
+	int bw = tyt_get_bits(b0, 2, 2);
+	int ts = tyt_get_bits(b1, 2, 2);
+	int pwr = tyt_get_bits(b4, 2, 2); /* UV390 power field */
+
+	memset(out, 0, sizeof(*out));
+	out->number = number;
+	tyt_read_name(raw + 0x20, 16, out->name, sizeof(out->name));
+	out->rx_hz = tyt_bcd8_le_get(raw + 0x10) * 10u;
+	out->tx_hz = tyt_bcd8_le_get(raw + 0x14) * 10u;
+	out->rx_tone = tyt_decode_tone(tyt_u16_le(raw + 0x18));
+	out->tx_tone = tyt_decode_tone(tyt_u16_le(raw + 0x1a));
+	out->modulation = (mode == 2) ? 1 : 0; /* 0 FM, 1 DMR for UI */
+	out->bandwidth = (bw == 0) ? 1 : 0; /* nicFW-ish: 0 wide 1 narrow */
+	out->tx_power = (uint8_t)pwr;
+	out->rx_only = tyt_get_bits(b1, 1, 1);
+	out->color_code = tyt_get_bits(b1, 4, 4);
+	out->timeslot = (ts == 2) ? 2 : 1;
+	{
+		uint16_t ci = tyt_u16_le(raw + 0x06);
+		out->contact = ci > 0 ? (int)ci : 0;
+	}
+	out->scan_list = raw[0x0b];
+	out->rx_group = raw[0x0c];
+	out->empty = 0;
+}
+
+static void ch_to_raw(uint8_t *raw, const struct cps_channel *in)
+{
+	memset(raw, 0xff, TYT_CHANNEL_SIZE);
+	memset(raw + 0x20, 0x00, 32);
+	raw[0] = 0;
+	raw[1] = 0;
+	raw[2] = 0;
+	raw[3] = 0;
+	raw[4] = 0xc3; /* unknown default from docs */
+	tyt_set_bits(&raw[0], 0, 2, in->modulation ? 2 : 1);
+	tyt_set_bits(&raw[0], 2, 2, in->bandwidth ? 0 : 2); /* narrow=12.5 / wide=25 */
+	tyt_set_bits(&raw[0], 5, 1, 1); /* squelch normal */
+	tyt_set_bits(&raw[1], 1, 1, in->rx_only ? 1 : 0);
+	tyt_set_bits(&raw[1], 0, 1, 1); /* talkaround inverted off */
+	tyt_set_bits(&raw[1], 2, 2, in->timeslot == 2 ? 2 : 1);
+	tyt_set_bits(&raw[1], 4, 4, in->color_code & 0x0f);
+	tyt_set_bits(&raw[4], 2, 2, in->tx_power > 2 ? 2 : in->tx_power);
+	tyt_put_u16_le(raw + 0x06, in->contact > 0 ? (uint16_t)in->contact : 0);
+	raw[0x0b] = (uint8_t)(in->scan_list & 0xff);
+	raw[0x0c] = (uint8_t)(in->rx_group & 0xff);
+	tyt_bcd8_le_set(raw + 0x10, in->rx_hz / 10u);
+	tyt_bcd8_le_set(raw + 0x14, in->tx_hz / 10u);
+	tyt_put_u16_le(raw + 0x18, tyt_encode_tone(in->rx_tone));
+	tyt_put_u16_le(raw + 0x1a, tyt_encode_tone(in->tx_tone));
+	raw[0x1e] = 0xff;
+	raw[0x1f] = 0xfc; /* GPS inverted defaults */
+	tyt_write_name(raw + 0x20, 16, in->name);
+}
+
+int tyt_cp_list_channels(const struct tyt_image *img, struct cps_channel *out, size_t cap)
+{
+	int n = 0;
+
+	if (!img || !img->have || !out)
+		return -1;
+	for (int i = 0; i < TYT_NUM_CHANNELS && (size_t)n < cap; i++) {
+		const uint8_t *raw =
+			tyt_image_ptr(img, TYT_ADDR_CHANNELS + (uint32_t)i * TYT_CHANNEL_SIZE,
+				      TYT_CHANNEL_SIZE);
+		if (!raw || !ch_valid(raw))
+			continue;
+		ch_from_raw(raw, i + 1, &out[n++]);
+	}
+	return n;
+}
+
+int tyt_cp_get_channel(const struct tyt_image *img, int number, struct cps_channel *out)
+{
+	const uint8_t *raw;
+
+	if (!img || !out || number < 1 || number > TYT_NUM_CHANNELS)
+		return -1;
+	raw = tyt_image_ptr(img, TYT_ADDR_CHANNELS + (uint32_t)(number - 1) * TYT_CHANNEL_SIZE,
+			    TYT_CHANNEL_SIZE);
+	if (!raw || !ch_valid(raw))
+		return -1;
+	ch_from_raw(raw, number, out);
+	return 0;
+}
+
+int tyt_cp_put_channel(struct tyt_image *img, const struct cps_channel *in)
+{
+	uint8_t *raw;
+
+	if (!img || !in || in->number < 1 || in->number > TYT_NUM_CHANNELS)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	raw = tyt_image_ptr_mut(img,
+				TYT_ADDR_CHANNELS + (uint32_t)(in->number - 1) * TYT_CHANNEL_SIZE,
+				TYT_CHANNEL_SIZE);
+	if (!raw)
+		return -1;
+	ch_to_raw(raw, in);
+	return 0;
+}
+
+static int contact_valid(const uint8_t *raw)
+{
+	uint8_t type = tyt_get_bits(raw[3], 0, 2);
+	uint16_t n0 = tyt_u16_le(raw + 4);
+	return type != 0 && n0 != 0 && n0 != 0xffff;
+}
+
+int tyt_cp_list_contacts(const struct tyt_image *img, struct cps_contact *out, size_t cap)
+{
+	int n = 0;
+
+	if (!img || !img->have || !out)
+		return -1;
+	for (int i = 0; i < TYT_NUM_CONTACTS && (size_t)n < cap; i++) {
+		const uint8_t *raw =
+			tyt_image_ptr(img, TYT_ADDR_CONTACTS + (uint32_t)i * TYT_CONTACT_SIZE,
+				      TYT_CONTACT_SIZE);
+		uint8_t ctype;
+		if (!raw || !contact_valid(raw))
+			continue;
+		ctype = tyt_get_bits(raw[3], 0, 2);
+		memset(&out[n], 0, sizeof(out[n]));
+		out[n].number = i + 1;
+		out[n].id = tyt_u24_le(raw);
+		/* radio: 1=group 2=private 3=all → cps: 0=private 1=group 2=all */
+		if (ctype == 1)
+			out[n].type = 1;
+		else if (ctype == 3)
+			out[n].type = 2;
+		else
+			out[n].type = 0;
+		tyt_read_name(raw + 4, 16, out[n].name, sizeof(out[n].name));
+		n++;
+	}
+	return n;
+}
+
+int tyt_cp_put_contact(struct tyt_image *img, const struct cps_contact *in)
+{
+	uint8_t *raw;
+	uint8_t ctype;
+
+	if (!img || !in || in->number < 1 || in->number > TYT_NUM_CONTACTS)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	raw = tyt_image_ptr_mut(img,
+				TYT_ADDR_CONTACTS + (uint32_t)(in->number - 1) * TYT_CONTACT_SIZE,
+				TYT_CONTACT_SIZE);
+	if (!raw)
+		return -1;
+	memset(raw, 0, TYT_CONTACT_SIZE);
+	tyt_put_u24_le(raw, in->id);
+	if (in->type == 1)
+		ctype = 1;
+	else if (in->type == 2)
+		ctype = 3;
+	else
+		ctype = 2;
+	raw[3] = 0xc0; /* unknown bits */
+	tyt_set_bits(&raw[3], 0, 2, ctype);
+	tyt_write_name(raw + 4, 16, in->name);
+	return 0;
+}
+
+static int zone_valid(const uint8_t *z)
+{
+	uint16_t c0 = tyt_u16_le(z);
+	return c0 != 0 && c0 != 0xffff;
+}
+
+static void zone_collect(const struct tyt_image *img, int index, struct cps_zone *out)
+{
+	const uint8_t *z = tyt_image_ptr(img, TYT_ADDR_ZONES + (uint32_t)index * TYT_ZONE_SIZE,
+					 TYT_ZONE_SIZE);
+	const uint8_t *ext =
+		tyt_image_ptr(img, TYT_ADDR_ZONEEXTS + (uint32_t)index * TYT_ZONEEXT_SIZE,
+			      TYT_ZONEEXT_SIZE);
+
+	memset(out, 0, sizeof(*out));
+	out->number = index + 1;
+	if (!z)
+		return;
+	tyt_read_name(z, 16, out->name, sizeof(out->name));
+
+	/* Prefer ZoneExt A/B (64+64); fall back to base 16 members. */
+	if (ext) {
+		for (int i = 0; i < 48 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
+			uint16_t m = tyt_u16_le(ext + i * 2);
+			if (m)
+				out->channels[out->nchannels++] = (int)m;
+		}
+		for (int i = 0; i < 48 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
+			uint16_t m = tyt_u16_le(ext + 0x60 + i * 2);
+			if (m)
+				out->channels[out->nchannels++] = (int)m;
+		}
+	}
+	if (out->nchannels == 0) {
+		for (int i = 0; i < 16 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
+			uint16_t m = tyt_u16_le(z + 0x20 + i * 2);
+			if (m)
+				out->channels[out->nchannels++] = (int)m;
+		}
+	}
+}
+
+int tyt_cp_list_zones(const struct tyt_image *img, struct cps_zone *out, size_t cap)
+{
+	int n = 0;
+
+	if (!img || !img->have || !out)
+		return -1;
+	for (int i = 0; i < TYT_NUM_ZONES && (size_t)n < cap; i++) {
+		const uint8_t *z =
+			tyt_image_ptr(img, TYT_ADDR_ZONES + (uint32_t)i * TYT_ZONE_SIZE,
+				      TYT_ZONE_SIZE);
+		if (!z || !zone_valid(z))
+			continue;
+		zone_collect(img, i, &out[n++]);
+	}
+	return n;
+}
+
+int tyt_cp_get_zone(const struct tyt_image *img, int number, struct cps_zone *out)
+{
+	const uint8_t *z;
+
+	if (!img || !out || number < 1 || number > TYT_NUM_ZONES)
+		return -1;
+	z = tyt_image_ptr(img, TYT_ADDR_ZONES + (uint32_t)(number - 1) * TYT_ZONE_SIZE,
+			  TYT_ZONE_SIZE);
+	if (!z || !zone_valid(z))
+		return -1;
+	zone_collect(img, number - 1, out);
+	return 0;
+}
+
+int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
+{
+	uint8_t *z, *ext;
+	int i, na = 0;
+
+	if (!img || !in || in->number < 1 || in->number > TYT_NUM_ZONES)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	z = tyt_image_ptr_mut(img, TYT_ADDR_ZONES + (uint32_t)(in->number - 1) * TYT_ZONE_SIZE,
+			      TYT_ZONE_SIZE);
+	ext = tyt_image_ptr_mut(
+		img, TYT_ADDR_ZONEEXTS + (uint32_t)(in->number - 1) * TYT_ZONEEXT_SIZE,
+		TYT_ZONEEXT_SIZE);
+	if (!z || !ext)
+		return -1;
+	memset(z, 0, TYT_ZONE_SIZE);
+	memset(ext, 0, TYT_ZONEEXT_SIZE);
+	tyt_write_name(z, 16, in->name);
+	na = 0;
+	for (i = 0; i < in->nchannels && na < 48; i++) {
+		if (in->channels[i] < 1)
+			continue;
+		tyt_put_u16_le(ext + na * 2, (uint16_t)in->channels[i]);
+		if (na < 16)
+			tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
+		na++;
+	}
+	{
+		int nb = 0;
+		for (; i < in->nchannels && nb < 48; i++) {
+			if (in->channels[i] < 1)
+				continue;
+			tyt_put_u16_le(ext + 0x60 + nb * 2, (uint16_t)in->channels[i]);
+			nb++;
+		}
+	}
+	return 0;
+}

@@ -1,0 +1,336 @@
+#define _DEFAULT_SOURCE
+
+#include "cps_backend.h"
+#include "codeplug.h"
+#include "dfu.h"
+#include "image.h"
+#include "protocol.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+const struct cps_backend cps_backend_tyt;
+
+struct tyt_priv {
+	struct tyt_dfu *dfu;
+	struct tyt_image image;
+	char radio_id[32];
+};
+
+static struct tyt_priv *tyt_priv(struct cps_session *s)
+{
+	return s ? (struct tyt_priv *)s->priv : NULL;
+}
+
+static int path_is_tytcp(const char *path)
+{
+	size_t n;
+	if (!path)
+		return 0;
+	n = strlen(path);
+	return n >= 6 && strcasecmp(path + n - 6, ".tytcp") == 0;
+}
+
+static int tyt_probe(char *dev_out, size_t dev_out_sz)
+{
+	if (tyt_dfu_probe() != 0)
+		return -1;
+	if (dev_out && dev_out_sz)
+		snprintf(dev_out, dev_out_sz, "dfu:%04x:%04x", TYT_DFU_VID, TYT_DFU_PID);
+	return 0;
+}
+
+static int tyt_open(struct cps_session **out, const char *device)
+{
+	struct cps_session *s;
+	struct tyt_priv *priv;
+	int offline = device && strcmp(device, "-") == 0;
+
+	s = calloc(1, sizeof(*s));
+	priv = calloc(1, sizeof(*priv));
+	if (!s || !priv) {
+		free(s);
+		free(priv);
+		return -1;
+	}
+	tyt_image_init(&priv->image);
+	s->backend = &cps_backend_tyt;
+	s->fd = -1;
+	s->priv = priv;
+
+	if (!offline) {
+		priv->dfu = tyt_dfu_open();
+		if (!priv->dfu) {
+			free(priv);
+			free(s);
+			return -1;
+		}
+		if (tyt_enter_program(priv->dfu) != 0) {
+			tyt_dfu_close(priv->dfu);
+			free(priv);
+			free(s);
+			return -1;
+		}
+		(void)tyt_identify(priv->dfu, priv->radio_id, sizeof(priv->radio_id));
+	}
+
+	*out = s;
+	return 0;
+}
+
+static void tyt_close(struct cps_session *s)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	if (!s)
+		return;
+	if (priv) {
+		if (priv->dfu) {
+			(void)tyt_reboot(priv->dfu);
+			tyt_dfu_close(priv->dfu);
+		}
+		tyt_image_free(&priv->image);
+		free(priv);
+	}
+	free(s);
+}
+
+static int tyt_connect(struct cps_session *s, const char *device)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	(void)device;
+	if (!priv)
+		return -1;
+	if (priv->dfu) {
+		tyt_dfu_close(priv->dfu);
+		priv->dfu = NULL;
+	}
+	priv->dfu = tyt_dfu_open();
+	if (!priv->dfu)
+		return -1;
+	if (tyt_enter_program(priv->dfu) != 0) {
+		tyt_dfu_close(priv->dfu);
+		priv->dfu = NULL;
+		return -1;
+	}
+	(void)tyt_identify(priv->dfu, priv->radio_id, sizeof(priv->radio_id));
+	return 0;
+}
+
+static void map_model_name(const char *id, char *model, size_t model_sz)
+{
+	if (!id || !id[0]) {
+		snprintf(model, model_sz, "TYT");
+		return;
+	}
+	if (strcmp(id, "DR780") == 0)
+		snprintf(model, model_sz, "MD-380");
+	else if (strcmp(id, "MD390") == 0)
+		snprintf(model, model_sz, "MD-390");
+	else if (strcmp(id, "2017") == 0)
+		snprintf(model, model_sz, "MD-2017");
+	else if (strcmp(id, "DM-1701") == 0)
+		snprintf(model, model_sz, "DM-1701");
+	else
+		snprintf(model, model_sz, "%s", id);
+}
+
+static int tyt_identify_session(struct cps_session *s, struct cps_identity *id)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+
+	if (!s || !id)
+		return -1;
+	memset(id, 0, sizeof(*id));
+	snprintf(id->vendor, sizeof(id->vendor), "TYT/Retevis");
+	snprintf(id->backend_id, sizeof(id->backend_id), "tyt");
+	if (priv && priv->radio_id[0])
+		map_model_name(priv->radio_id, id->model, sizeof(id->model));
+	else if (priv && priv->image.have && priv->image.model[0])
+		snprintf(id->model, sizeof(id->model), "%s", priv->image.model);
+	else
+		snprintf(id->model, sizeof(id->model), "(offline)");
+	return 0;
+}
+
+static int dump_segments(struct tyt_dfu *dfu, struct tyt_image *img, cps_progress_fn cb,
+			 void *ud)
+{
+	uint64_t total = TYT_SEG0_SIZE + TYT_SEG1_SIZE;
+	uint64_t done = 0;
+
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	if (tyt_mem_read(dfu, TYT_SEG0_ADDR, img->seg0, TYT_SEG0_SIZE) != 0)
+		return -1;
+	done = TYT_SEG0_SIZE;
+	if (cb)
+		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	if (tyt_mem_read(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
+		return -1;
+	done = total;
+	if (cb)
+		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	return 0;
+}
+
+static int restore_segments(struct tyt_dfu *dfu, struct tyt_image *img, cps_progress_fn cb,
+			    void *ud)
+{
+	uint64_t total = TYT_SEG0_SIZE + TYT_SEG1_SIZE;
+	uint64_t done = 0;
+
+	if (!img->have)
+		return -1;
+	if (tyt_mem_erase(dfu, TYT_SEG0_ADDR, TYT_SEG0_SIZE) != 0)
+		return -1;
+	if (tyt_mem_erase(dfu, TYT_SEG1_ADDR, TYT_SEG1_SIZE) != 0)
+		return -1;
+	if (tyt_mem_write(dfu, TYT_SEG0_ADDR, img->seg0, TYT_SEG0_SIZE) != 0)
+		return -1;
+	done = TYT_SEG0_SIZE;
+	if (cb)
+		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	if (tyt_mem_write(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
+		return -1;
+	done = total;
+	if (cb)
+		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	return 0;
+}
+
+static int tyt_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+
+	if (!priv || !priv->dfu)
+		return -1;
+	if (dump_segments(priv->dfu, &priv->image, cb, ud) != 0)
+		return -1;
+	map_model_name(priv->radio_id, priv->image.model, sizeof(priv->image.model));
+	return 0;
+}
+
+static int tyt_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+
+	if (!priv || !priv->dfu || !priv->image.have)
+		return -1;
+	return restore_segments(priv->dfu, &priv->image, cb, ud);
+}
+
+static int tyt_write_allowed(struct cps_session *s, char *err, size_t err_sz)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+
+	if (!priv || !priv->image.have) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "no TYT codeplug image loaded");
+		return -1;
+	}
+	if (!priv->dfu) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "no TYT DFU device open (put radio in DFU/program mode)");
+		return -1;
+	}
+	return 0;
+}
+
+static int tyt_import_file(struct cps_session *s, const char *path)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	if (!priv || !path)
+		return -1;
+	if (!path_is_tytcp(path)) {
+		fprintf(stderr, "tyt: only .tytcp images are supported for import\n");
+		return -1;
+	}
+	return tyt_image_load(&priv->image, path);
+}
+
+static int tyt_export_file(struct cps_session *s, const char *path)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	if (!priv || !priv->image.have || !path)
+		return -1;
+	if (!path_is_tytcp(path)) {
+		fprintf(stderr, "tyt: only .tytcp images are supported for export\n");
+		return -1;
+	}
+	return tyt_image_save(&priv->image, path);
+}
+
+static int tyt_list_channels(struct cps_session *s, struct cps_channel *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_channels(&priv->image, out, cap) : -1;
+}
+
+static int tyt_get_channel(struct cps_session *s, int number, struct cps_channel *out)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_get_channel(&priv->image, number, out) : -1;
+}
+
+static int tyt_put_channel(struct cps_session *s, const struct cps_channel *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_channel(&priv->image, in) : -1;
+}
+
+static int tyt_list_contacts(struct cps_session *s, struct cps_contact *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_contacts(&priv->image, out, cap) : -1;
+}
+
+static int tyt_put_contact(struct cps_session *s, const struct cps_contact *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_contact(&priv->image, in) : -1;
+}
+
+static int tyt_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_zones(&priv->image, out, cap) : -1;
+}
+
+static int tyt_get_zone(struct cps_session *s, int number, struct cps_zone *out)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_get_zone(&priv->image, number, out) : -1;
+}
+
+static int tyt_put_zone(struct cps_session *s, const struct cps_zone *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_zone(&priv->image, in) : -1;
+}
+
+const struct cps_backend cps_backend_tyt = {
+	.id = "tyt",
+	.display_name = "TYT / Retevis (MD-UV380/390, MD-2017, …)",
+	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
+			CPS_CAP_ZONES,
+	.probe = tyt_probe,
+	.open = tyt_open,
+	.close = tyt_close,
+	.connect = tyt_connect,
+	.identify = tyt_identify_session,
+	.read_all = tyt_read_all,
+	.write_all = tyt_write_all,
+	.import_file = tyt_import_file,
+	.export_file = tyt_export_file,
+	.write_allowed = tyt_write_allowed,
+	.list_channels = tyt_list_channels,
+	.get_channel = tyt_get_channel,
+	.put_channel = tyt_put_channel,
+	.list_contacts = tyt_list_contacts,
+	.put_contact = tyt_put_contact,
+	.list_zones = tyt_list_zones,
+	.get_zone = tyt_get_zone,
+	.put_zone = tyt_put_zone,
+};

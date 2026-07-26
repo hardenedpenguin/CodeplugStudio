@@ -9,10 +9,12 @@
 
 extern const struct cps_backend cps_backend_anytone;
 extern const struct cps_backend cps_backend_nicfw;
+extern const struct cps_backend cps_backend_tyt;
 
 static const struct cps_backend *const g_backends[] = {
 	&cps_backend_anytone,
 	&cps_backend_nicfw,
+	&cps_backend_tyt,
 	NULL,
 };
 
@@ -77,10 +79,13 @@ const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_s
 		 * identify() enters program mode and END reboots the handheld —
 		 * which races the following open/read. Trust probe for anytone.
 		 *
+		 * TYT DFU (0483:df11) is likewise unique while in program mode;
+		 * open() already identifies — trust probe.
+		 *
 		 * nicFW shares common FTDI/CH340 IDs with other gadgets, so still
 		 * confirm with ping/identify.
 		 */
-		if (strcmp((*p)->id, "anytone") == 0)
+		if (strcmp((*p)->id, "anytone") == 0 || strcmp((*p)->id, "tyt") == 0)
 			return *p;
 
 		if ((*p)->open(&s, dev_out) != 0)

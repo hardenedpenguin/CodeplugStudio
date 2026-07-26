@@ -35,19 +35,21 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Optional settings (schema)** — APRS/GPS/Boot/… section editor via JSON schema
 - [x] **Capability-gated tabs** — ViewStack pages hidden when backend lacks the feature
 - [x] **AnyTone selective I/O** — skip digital contacts on Read/Write (`CPS_IO_BASIC` / `--no-contacts`)
+- [x] **TYT/Retevis backend (UV380 family)** — DFU read/write, channels/contacts/zones, `.tytcp`
 
 ## Next (in order)
 
-1. [ ] **TYT / Retevis backend** (MD-UV380/390, MD-390, MD-2017) — C port from QDMR + editcp `codeplugs.json` (HID/DFU, not ACM)
+1. [ ] TYT: scan lists / RX groups / radio IDs; .rdt import; MD-380 single-band map
 2. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
-3. [ ] BTECH DM-1701 / DMR-6x2 / Baofeng DM-32UV
+3. [ ] BTECH DM-1701 (native) / DMR-6x2 / Baofeng DM-32UV
 4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
 
 ## Radio roadmap notes
 
 - QDMR has **no JSON schemas**; layouts are C++ `*_codeplug.cc`. Editcp has reusable `codeplugs.json` for TYT.
 - New backends: pure C under `backends/<id>/`, register in `cps_backends.c` — do **not** link Qt/libqdmr.
-- AnyTone now supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
+- AnyTone supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
+- TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
 
 ## Explicitly not done
 

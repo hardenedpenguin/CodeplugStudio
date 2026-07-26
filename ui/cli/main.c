@@ -15,8 +15,8 @@ static void usage(const char *argv0)
 		"Usage:\n"
 		"  %s backends                         List radio backends\n"
 		"  %s detect                           Probe USB ports per backend\n"
-		"  %s dump -o FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--no-contacts]\n"
-		"  %s restore -i FILE.{h3cp,atcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
+		"  %s dump -o FILE.{h3cp,atcp,tytcp} [-d DEV] [-b BACKEND] [--no-contacts]\n"
+		"  %s restore -i FILE.{h3cp,atcp,tytcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
 		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
 		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
 		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
@@ -24,7 +24,7 @@ static void usage(const char *argv0)
 		"  %s version                          Print version\n"
 		"  %s help                             This help\n\n"
 		"File extension picks the backend when -b is omitted "
-		"(.h3cp→nicfw, .atcp→anytone).\n"
+		"(.h3cp→nicfw, .atcp→anytone, .tytcp→tyt).\n"
 		"--no-contacts skips the digital contact DB on AnyTone read/write "
 		"(faster; leaves radio contacts unchanged on write).\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
@@ -41,6 +41,8 @@ static const char *backend_for_path(const char *path)
 		return "nicfw";
 	if (n >= 5 && strcasecmp(path + n - 5, ".atcp") == 0)
 		return "anytone";
+	if (n >= 6 && strcasecmp(path + n - 6, ".tytcp") == 0)
+		return "tyt";
 	return NULL;
 }
 

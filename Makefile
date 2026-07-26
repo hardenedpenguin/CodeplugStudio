@@ -21,7 +21,13 @@ ANYTONE_SRCS = backends/anytone/backend.c \
 	backends/anytone/util.c \
 	backends/anytone/schema.c \
 	backends/anytone/schema_catalog.c
-BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS)
+TYT_SRCS = backends/tyt/backend.c \
+	backends/tyt/dfu.c \
+	backends/tyt/protocol.c \
+	backends/tyt/image.c \
+	backends/tyt/codeplug.c \
+	backends/tyt/util.c
+BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -29,12 +35,18 @@ GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 
 ADW_CFLAGS := $(shell pkg-config --cflags libadwaita-1 2>/dev/null)
 ADW_LIBS   := $(shell pkg-config --libs libadwaita-1 2>/dev/null)
+USB_CFLAGS := $(shell pkg-config --cflags libusb-1.0 2>/dev/null)
+USB_LIBS   := $(shell pkg-config --libs libusb-1.0 2>/dev/null)
 
 SRCS = $(COMMON_SRCS) $(BACKEND_SRCS) $(CLI_SRCS) third_party/cJSON.c
 ifneq ($(ADW_CFLAGS),)
   CPPFLAGS += -DCPS_HAS_GTK $(ADW_CFLAGS)
   LIBS     += $(ADW_LIBS)
   SRCS     += $(GTK_SRCS)
+endif
+ifneq ($(USB_CFLAGS),)
+  CPPFLAGS += $(USB_CFLAGS)
+  LIBS     += $(USB_LIBS)
 endif
 
 OBJS = $(SRCS:.c=.o)
@@ -49,6 +61,7 @@ $(BIN): $(OBJS)
 # Keep backend private headers scoped — both ship a codeplug.h.
 backends/nicfw/%.o: CPPFLAGS += -Ibackends/nicfw/include
 backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
+backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c
