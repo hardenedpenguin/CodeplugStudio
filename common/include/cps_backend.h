@@ -75,7 +75,8 @@ struct cps_channel {
 	uint8_t rx_only;
 };
 
-/* Subset of radio settings shared by capability pages (nicFW first). */
+/* Subset of radio settings shared by capability pages.
+ * Fields after intro_line2 are used by TYT; nicFW leaves them unused. */
 struct cps_settings {
 	uint8_t squelch;
 	uint8_t dual_watch;
@@ -98,6 +99,41 @@ struct cps_settings {
 	uint16_t repeater_tone; /* 0.1 Hz CTCSS units */
 	char intro_line1[32];
 	char intro_line2[32];
+
+	/* TYT general settings @ 0x002040 */
+	uint8_t tx_mode; /* 0–3 */
+	uint8_t disable_all_leds;
+	uint8_t talk_permit_digital;
+	uint8_t talk_permit_analog;
+	uint8_t disable_all_tones;
+	uint8_t save_preamble;
+	uint8_t intro_picture;
+	uint8_t voice_announce;
+	uint8_t mode_select_a; /* 0=VFO, 1=MR */
+	uint8_t mode_select_b;
+	uint16_t tx_preamble_ms;
+	uint16_t group_hang_ms;
+	uint16_t private_hang_ms;
+	uint16_t low_battery_s;
+	uint16_t call_alert_s; /* 0 = continuous */
+	uint8_t lone_worker_resp_min;
+	uint8_t lone_worker_remind_s;
+	uint16_t scan_hang_digital_ms;
+	uint16_t scan_hang_analog_ms;
+	uint8_t keypad_lock_manual;
+	uint8_t keypad_lock_time_s;
+	uint8_t channel_mode;
+	uint32_t power_on_password;
+	uint8_t radio_prog_pw_enabled;
+	uint32_t radio_prog_password;
+	char pc_prog_password[9];
+	int8_t timezone_hours; /* UTC offset hours, -12..+14 */
+	uint8_t private_call_match;
+	uint8_t group_call_match;
+	uint16_t channel_hang_ms;
+	uint8_t public_zone;
+	uint8_t edit_radio_id;
+	uint32_t extra_dmr_id[3];
 };
 
 struct cps_band_plan {

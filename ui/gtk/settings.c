@@ -6,6 +6,7 @@
 
 typedef struct {
 	AppState *st;
+	/* Shared / nicFW */
 	AdwEntryRow *intro_line1;
 	AdwEntryRow *intro_line2;
 	AdwSpinRow *squelch;
@@ -15,6 +16,7 @@ typedef struct {
 	AdwSpinRow *mic_gain;
 	AdwSpinRow *lcd_brightness;
 	AdwSpinRow *lcd_timeout;
+	AdwComboRow *backlight; /* TYT: Always/5/10/15 */
 	AdwSpinRow *vox;
 	AdwSpinRow *vox_tail;
 	AdwSpinRow *tx_timeout;
@@ -27,6 +29,39 @@ typedef struct {
 	AdwComboRow *scan_resume;
 	AdwComboRow *tone_monitor;
 	AdwEntryRow *repeater_tone;
+	/* TYT extended */
+	AdwComboRow *tx_mode;
+	AdwSwitchRow *disable_all_leds;
+	AdwSwitchRow *talk_permit_digital;
+	AdwSwitchRow *talk_permit_analog;
+	AdwSwitchRow *disable_all_tones;
+	AdwSwitchRow *save_preamble;
+	AdwSwitchRow *intro_picture;
+	AdwSwitchRow *voice_announce;
+	AdwComboRow *mode_select_a;
+	AdwComboRow *mode_select_b;
+	AdwSpinRow *tx_preamble_ms;
+	AdwSpinRow *group_hang_ms;
+	AdwSpinRow *private_hang_ms;
+	AdwSpinRow *low_battery_s;
+	AdwSpinRow *call_alert_s;
+	AdwSpinRow *lone_worker_resp_min;
+	AdwSpinRow *lone_worker_remind_s;
+	AdwSpinRow *scan_hang_digital_ms;
+	AdwSpinRow *scan_hang_analog_ms;
+	AdwComboRow *keypad_lock_time;
+	AdwSwitchRow *channel_mode;
+	AdwEntryRow *power_on_password;
+	AdwSwitchRow *radio_prog_pw_enabled;
+	AdwEntryRow *radio_prog_password;
+	AdwEntryRow *pc_prog_password;
+	AdwSpinRow *timezone_hours;
+	AdwSwitchRow *private_call_match;
+	AdwSwitchRow *group_call_match;
+	AdwSpinRow *channel_hang_ms;
+	AdwSwitchRow *public_zone;
+	AdwSwitchRow *edit_radio_id;
+	AdwEntryRow *extra_dmr_id[3];
 } SettingsForm;
 
 static const guint STEP_HZ[] = { 1250, 2500, 5000, 6250, 12500, 25000, 50000 };
@@ -37,7 +72,7 @@ static guint step_index(uint16_t hz)
 		if (STEP_HZ[i] == hz)
 			return i;
 	}
-	return 4; /* 12.5 kHz */
+	return 4;
 }
 
 static AdwPreferencesGroup *group_new(AdwPreferencesPage *page, const char *title,
@@ -98,6 +133,57 @@ static AdwComboRow *combo_row(AdwPreferencesGroup *g, const char *title,
 	return row;
 }
 
+static uint32_t parse_u32(const char *t)
+{
+	unsigned long v = 0;
+	if (!t || !*t)
+		return 0;
+	v = strtoul(t, NULL, 10);
+	if (v > 99999999ul)
+		v = 99999999ul;
+	return (uint32_t)v;
+}
+
+static guint backlight_index(uint8_t sec)
+{
+	if (sec >= 15)
+		return 3;
+	if (sec >= 10)
+		return 2;
+	if (sec >= 5)
+		return 1;
+	return 0;
+}
+
+static uint8_t backlight_seconds(guint idx)
+{
+	static const uint8_t map[] = { 0, 5, 10, 15 };
+	return idx < G_N_ELEMENTS(map) ? map[idx] : 0;
+}
+
+static guint keypad_lock_index(const struct cps_settings *s)
+{
+	if (s->keypad_lock_manual)
+		return 0;
+	if (s->keypad_lock_time_s >= 15)
+		return 3;
+	if (s->keypad_lock_time_s >= 10)
+		return 2;
+	return 1;
+}
+
+static void apply_keypad_lock(SettingsForm *form, struct cps_settings *s)
+{
+	guint idx = adw_combo_row_get_selected(form->keypad_lock_time);
+	if (idx == 0) {
+		s->keypad_lock_manual = 1;
+		s->keypad_lock_time_s = 0;
+	} else {
+		s->keypad_lock_manual = 0;
+		s->keypad_lock_time_s = backlight_seconds(idx);
+	}
+}
+
 static void on_settings_apply(AdwButtonRow *btn, gpointer data)
 {
 	SettingsForm *form = data;
@@ -130,7 +216,9 @@ static void on_settings_apply(AdwButtonRow *btn, gpointer data)
 		s.mic_gain = (uint8_t)adw_spin_row_get_value(form->mic_gain);
 	if (form->lcd_brightness)
 		s.lcd_brightness = (uint8_t)adw_spin_row_get_value(form->lcd_brightness);
-	if (form->lcd_timeout)
+	if (form->backlight)
+		s.lcd_timeout = backlight_seconds(adw_combo_row_get_selected(form->backlight));
+	else if (form->lcd_timeout)
 		s.lcd_timeout = (uint8_t)adw_spin_row_get_value(form->lcd_timeout);
 	if (form->vox)
 		s.vox = (uint8_t)adw_spin_row_get_value(form->vox);
@@ -165,6 +253,86 @@ static void on_settings_apply(AdwButtonRow *btn, gpointer data)
 			s.repeater_tone = 0;
 	}
 
+	if (form->tx_mode)
+		s.tx_mode = (uint8_t)adw_combo_row_get_selected(form->tx_mode);
+	if (form->disable_all_leds)
+		s.disable_all_leds = adw_switch_row_get_active(form->disable_all_leds) ? 1 : 0;
+	if (form->talk_permit_digital)
+		s.talk_permit_digital =
+			adw_switch_row_get_active(form->talk_permit_digital) ? 1 : 0;
+	if (form->talk_permit_analog)
+		s.talk_permit_analog =
+			adw_switch_row_get_active(form->talk_permit_analog) ? 1 : 0;
+	if (form->disable_all_tones)
+		s.disable_all_tones = adw_switch_row_get_active(form->disable_all_tones) ? 1 : 0;
+	if (form->save_preamble)
+		s.save_preamble = adw_switch_row_get_active(form->save_preamble) ? 1 : 0;
+	if (form->intro_picture)
+		s.intro_picture = adw_switch_row_get_active(form->intro_picture) ? 1 : 0;
+	if (form->voice_announce)
+		s.voice_announce = adw_switch_row_get_active(form->voice_announce) ? 1 : 0;
+	if (form->mode_select_a)
+		s.mode_select_a = (uint8_t)adw_combo_row_get_selected(form->mode_select_a);
+	if (form->mode_select_b)
+		s.mode_select_b = (uint8_t)adw_combo_row_get_selected(form->mode_select_b);
+	if (form->tx_preamble_ms)
+		s.tx_preamble_ms = (uint16_t)adw_spin_row_get_value(form->tx_preamble_ms);
+	if (form->group_hang_ms)
+		s.group_hang_ms = (uint16_t)adw_spin_row_get_value(form->group_hang_ms);
+	if (form->private_hang_ms)
+		s.private_hang_ms = (uint16_t)adw_spin_row_get_value(form->private_hang_ms);
+	if (form->low_battery_s)
+		s.low_battery_s = (uint16_t)adw_spin_row_get_value(form->low_battery_s);
+	if (form->call_alert_s)
+		s.call_alert_s = (uint16_t)adw_spin_row_get_value(form->call_alert_s);
+	if (form->lone_worker_resp_min)
+		s.lone_worker_resp_min =
+			(uint8_t)adw_spin_row_get_value(form->lone_worker_resp_min);
+	if (form->lone_worker_remind_s)
+		s.lone_worker_remind_s =
+			(uint8_t)adw_spin_row_get_value(form->lone_worker_remind_s);
+	if (form->scan_hang_digital_ms)
+		s.scan_hang_digital_ms =
+			(uint16_t)adw_spin_row_get_value(form->scan_hang_digital_ms);
+	if (form->scan_hang_analog_ms)
+		s.scan_hang_analog_ms =
+			(uint16_t)adw_spin_row_get_value(form->scan_hang_analog_ms);
+	if (form->keypad_lock_time)
+		apply_keypad_lock(form, &s);
+	if (form->channel_mode)
+		s.channel_mode = adw_switch_row_get_active(form->channel_mode) ? 1 : 0;
+	if (form->power_on_password)
+		s.power_on_password =
+			parse_u32(gtk_editable_get_text(GTK_EDITABLE(form->power_on_password)));
+	if (form->radio_prog_pw_enabled)
+		s.radio_prog_pw_enabled =
+			adw_switch_row_get_active(form->radio_prog_pw_enabled) ? 1 : 0;
+	if (form->radio_prog_password)
+		s.radio_prog_password =
+			parse_u32(gtk_editable_get_text(GTK_EDITABLE(form->radio_prog_password)));
+	if (form->pc_prog_password) {
+		const char *t = gtk_editable_get_text(GTK_EDITABLE(form->pc_prog_password));
+		snprintf(s.pc_prog_password, sizeof(s.pc_prog_password), "%s", t ? t : "");
+	}
+	if (form->timezone_hours)
+		s.timezone_hours = (int8_t)adw_spin_row_get_value(form->timezone_hours);
+	if (form->private_call_match)
+		s.private_call_match =
+			adw_switch_row_get_active(form->private_call_match) ? 1 : 0;
+	if (form->group_call_match)
+		s.group_call_match = adw_switch_row_get_active(form->group_call_match) ? 1 : 0;
+	if (form->channel_hang_ms)
+		s.channel_hang_ms = (uint16_t)adw_spin_row_get_value(form->channel_hang_ms);
+	if (form->public_zone)
+		s.public_zone = adw_switch_row_get_active(form->public_zone) ? 1 : 0;
+	if (form->edit_radio_id)
+		s.edit_radio_id = adw_switch_row_get_active(form->edit_radio_id) ? 1 : 0;
+	for (int i = 0; i < 3; i++) {
+		if (form->extra_dmr_id[i])
+			s.extra_dmr_id[i] = parse_u32(
+				gtk_editable_get_text(GTK_EDITABLE(form->extra_dmr_id[i])));
+	}
+
 	if (st->session->backend->put_settings(st->session, &s) != 0) {
 		cps_gtk_toast(st, "Failed to apply settings");
 		return;
@@ -174,15 +342,167 @@ static void on_settings_apply(AdwButtonRow *btn, gpointer data)
 	cps_gtk_set_status(st, "Settings updated");
 }
 
+static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
+			   const struct cps_settings *s)
+{
+	AdwPreferencesGroup *g;
+	char buf[32];
+
+	g = group_new(page, "Boot screen", "Text shown when the radio powers on");
+	form->intro_line1 = entry_row(g, "Intro line 1", s->intro_line1, 10);
+	form->intro_line2 = entry_row(g, "Intro line 2", s->intro_line2, 10);
+	form->intro_picture = switch_row(g, "Intro picture", s->intro_picture);
+
+	g = group_new(page, "Audio & tones", NULL);
+	form->mic_gain = spin_row(g, "Mic gain", s->mic_gain, 0, 6);
+	form->vox = spin_row(g, "VOX sensitivity", s->vox ? s->vox : 1, 1, 10);
+	form->key_tones = switch_row(g, "Keypad tones", s->key_tones);
+	form->ste = switch_row(g, "Channel free tone", s->ste);
+	form->talk_permit_digital =
+		switch_row(g, "Talk permit (digital)", s->talk_permit_digital);
+	form->talk_permit_analog = switch_row(g, "Talk permit (analog)", s->talk_permit_analog);
+	form->disable_all_tones = switch_row(g, "Disable all tones", s->disable_all_tones);
+	form->voice_announce = switch_row(g, "Channel voice announce", s->voice_announce);
+	form->tone_monitor =
+		combo_row(g, "Monitor type", (const char *[]){ "Silent", "Open squelch", NULL },
+			  s->tone_monitor ? 1 : 0);
+
+	g = group_new(page, "Display & power", NULL);
+	form->backlight =
+		combo_row(g, "Backlight",
+			  (const char *[]){ "Always on", "5 seconds", "10 seconds", "15 seconds",
+					    NULL },
+			  backlight_index(s->lcd_timeout));
+	form->power_save = switch_row(g, "Power save (save-mode RX)", s->power_save);
+	form->save_preamble = switch_row(g, "Save preamble", s->save_preamble);
+	form->disable_all_leds = switch_row(g, "Disable all LEDs", s->disable_all_leds);
+	form->key_lock = switch_row(g, "Password / key lock enable", s->key_lock);
+	form->keypad_lock_time =
+		combo_row(g, "Keypad auto-lock",
+			  (const char *[]){ "Manual", "5 seconds", "10 seconds", "15 seconds",
+					    NULL },
+			  keypad_lock_index(s));
+
+	g = group_new(page, "Channel / VFO mode", NULL);
+	form->mode_select_a =
+		combo_row(g, "Mode A", (const char *[]){ "VFO", "Memory (MR)", NULL },
+			  s->mode_select_a ? 1 : 0);
+	form->mode_select_b =
+		combo_row(g, "Mode B", (const char *[]){ "VFO", "Memory (MR)", NULL },
+			  s->mode_select_b ? 1 : 0);
+	form->tx_mode = combo_row(
+		g, "TX mode",
+		(const char *[]){ "Last call CH", "Last call + hand CH", "Designed CH",
+				  "Designed + hand CH", NULL },
+		CLAMP(s->tx_mode, 0, 3));
+	form->channel_mode = switch_row(g, "Channel mode menu", s->channel_mode);
+	form->public_zone = switch_row(g, "Public zone", s->public_zone);
+
+	g = group_new(page, "Timers (ms)", "Hang / preamble / scan times");
+	form->tx_preamble_ms = spin_row(g, "TX preamble (ms)", s->tx_preamble_ms, 0, 8640);
+	form->group_hang_ms = spin_row(g, "Group call hang (ms)", s->group_hang_ms, 0, 7000);
+	form->private_hang_ms =
+		spin_row(g, "Private call hang (ms)", s->private_hang_ms, 0, 7000);
+	form->channel_hang_ms = spin_row(g, "Channel hang (ms)", s->channel_hang_ms, 0, 25500);
+	form->scan_hang_digital_ms =
+		spin_row(g, "Scan hang digital (ms)", s->scan_hang_digital_ms, 0, 10000);
+	form->scan_hang_analog_ms =
+		spin_row(g, "Scan hang analog (ms)", s->scan_hang_analog_ms, 0, 10000);
+
+	g = group_new(page, "Alerts & lone worker", NULL);
+	form->low_battery_s = spin_row(g, "Low battery interval (s)", s->low_battery_s, 0, 635);
+	form->call_alert_s =
+		spin_row(g, "Call alert duration (s, 0=continuous)", s->call_alert_s, 0, 1200);
+	form->lone_worker_resp_min =
+		spin_row(g, "Lone worker response (min)", s->lone_worker_resp_min, 0, 255);
+	form->lone_worker_remind_s =
+		spin_row(g, "Lone worker reminder (s)", s->lone_worker_remind_s, 0, 255);
+
+	g = group_new(page, "DMR matching", NULL);
+	form->private_call_match = switch_row(g, "Private call match", s->private_call_match);
+	form->group_call_match = switch_row(g, "Group call match", s->group_call_match);
+	form->edit_radio_id = switch_row(g, "Allow edit radio ID", s->edit_radio_id);
+	form->timezone_hours =
+		spin_row(g, "Timezone (UTC hours)", s->timezone_hours, -12, 14);
+
+	g = group_new(page, "Extra DMR IDs",
+		      "Primary ID is on the Radio IDs tab; these are additional slots");
+	for (int i = 0; i < 3; i++) {
+		char title[32];
+		snprintf(title, sizeof(title), "Radio ID %d", i + 1);
+		snprintf(buf, sizeof(buf), "%u", s->extra_dmr_id[i]);
+		form->extra_dmr_id[i] = entry_row(g, title, buf, 8);
+	}
+
+	g = group_new(page, "Passwords", "Leave blank / disable to clear programming passwords");
+	snprintf(buf, sizeof(buf), "%u", s->power_on_password);
+	form->power_on_password =
+		entry_row(g, "Power-on password (0=default)",
+			  s->power_on_password ? buf : "0", 8);
+	form->radio_prog_pw_enabled =
+		switch_row(g, "Radio programming password enabled", s->radio_prog_pw_enabled);
+	snprintf(buf, sizeof(buf), "%u", s->radio_prog_password);
+	form->radio_prog_password =
+		entry_row(g, "Radio programming password",
+			  s->radio_prog_pw_enabled ? buf : "", 8);
+	form->pc_prog_password =
+		entry_row(g, "PC programming password", s->pc_prog_password, 8);
+}
+
+static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
+			     const struct cps_settings *s)
+{
+	AdwPreferencesGroup *g;
+	char tone[32];
+
+	g = group_new(page, "Receiver", NULL);
+	form->squelch = spin_row(g, "Squelch", s->squelch, 0, 9);
+	form->dual_watch = switch_row(g, "Dual watch", s->dual_watch);
+	form->active_vfo = combo_row(g, "Active VFO",
+				     (const char *[]){ "VFO A", "VFO B", NULL },
+				     s->active_vfo ? 1 : 0);
+	form->step = combo_row(
+		g, "Step",
+		(const char *[]){ "1.25 kHz", "2.5 kHz", "5 kHz", "6.25 kHz", "12.5 kHz",
+				  "25 kHz", "50 kHz", NULL },
+		step_index(s->step_hz));
+	form->rf_gain = spin_row(g, "RF gain", s->rf_gain, 0, 42);
+	form->ste = switch_row(g, "STE", s->ste);
+	form->tone_monitor =
+		combo_row(g, "Tone monitor", (const char *[]){ "Off", "On", "Clone", NULL },
+			  CLAMP(s->tone_monitor, 0, 2));
+	form->repeater_tone = entry_row(g, "Repeater tone", NULL, 0);
+	if (s->repeater_tone)
+		snprintf(tone, sizeof(tone), "%u.%u", s->repeater_tone / 10,
+			 s->repeater_tone % 10);
+	else
+		snprintf(tone, sizeof(tone), "off");
+	gtk_editable_set_text(GTK_EDITABLE(form->repeater_tone), tone);
+
+	g = group_new(page, "Audio & transmit", NULL);
+	form->mic_gain = spin_row(g, "Mic gain", s->mic_gain, 0, 9);
+	form->vox = spin_row(g, "VOX", s->vox, 0, 15);
+	form->vox_tail = spin_row(g, "VOX tail", s->vox_tail, 0, 5000);
+	form->tx_timeout = spin_row(g, "TX timeout", s->tx_timeout, 0, 60);
+	form->key_tones = switch_row(g, "Key tones", s->key_tones);
+
+	g = group_new(page, "Display & device", NULL);
+	form->lcd_brightness = spin_row(g, "LCD brightness", s->lcd_brightness, 0, 10);
+	form->lcd_timeout = spin_row(g, "LCD timeout", s->lcd_timeout, 0, 60);
+	form->power_save = switch_row(g, "Power save", s->power_save);
+	form->bluetooth = switch_row(g, "Bluetooth", s->bluetooth);
+	form->key_lock = switch_row(g, "Key lock", s->key_lock);
+	form->scan_resume =
+		combo_row(g, "Scan resume", (const char *[]){ "Time", "Hold", "Seek", NULL },
+			  CLAMP(s->scan_resume, 0, 2));
+}
+
 void cps_gtk_settings_reload(AppState *st)
 {
 	GtkWidget *child, *page, *apply;
 	SettingsForm *form;
 	struct cps_settings s;
 	AdwPreferencesGroup *g;
-	int is_tyt = cps_gtk_is_tyt(st);
-	int is_nicfw = cps_gtk_is_nicfw(st);
-	char tone[32];
 
 	while ((child = gtk_widget_get_first_child(st->settings_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->settings_host), child);
@@ -205,69 +525,11 @@ void cps_gtk_settings_reload(AppState *st)
 	gtk_widget_set_vexpand(page, TRUE);
 	gtk_widget_set_hexpand(page, TRUE);
 
-	if (is_tyt) {
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Boot screen",
-			      "Text shown when the radio powers on");
-		form->intro_line1 = entry_row(g, "Intro line 1", s.intro_line1, 10);
-		form->intro_line2 = entry_row(g, "Intro line 2", s.intro_line2, 10);
-
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Audio", NULL);
-		form->mic_gain = spin_row(g, "Mic gain", s.mic_gain, 0, 6);
-		form->vox = spin_row(g, "VOX sensitivity", s.vox ? s.vox : 1, 1, 10);
-		form->key_tones = switch_row(g, "Keypad tones", s.key_tones);
-		form->ste = switch_row(g, "Channel free tone", s.ste);
-		form->tone_monitor = combo_row(
-			g, "Monitor type",
-			(const char *[]){ "Silent", "Open squelch", NULL },
-			s.tone_monitor ? 1 : 0);
-
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Display & power", NULL);
-		form->lcd_timeout = spin_row(g, "Backlight (seconds, 0 = always)",
-					     s.lcd_timeout, 0, 15);
-		form->power_save = switch_row(g, "Power save", s.power_save);
-		form->key_lock = switch_row(g, "Password / key lock", s.key_lock);
-	} else if (is_nicfw) {
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Receiver", NULL);
-		form->squelch = spin_row(g, "Squelch", s.squelch, 0, 9);
-		form->dual_watch = switch_row(g, "Dual watch", s.dual_watch);
-		form->active_vfo = combo_row(g, "Active VFO",
-					    (const char *[]){ "VFO A", "VFO B", NULL },
-					    s.active_vfo ? 1 : 0);
-		form->step = combo_row(
-			g, "Step",
-			(const char *[]){ "1.25 kHz", "2.5 kHz", "5 kHz", "6.25 kHz",
-					  "12.5 kHz", "25 kHz", "50 kHz", NULL },
-			step_index(s.step_hz));
-		form->rf_gain = spin_row(g, "RF gain", s.rf_gain, 0, 42);
-		form->ste = switch_row(g, "STE", s.ste);
-		form->tone_monitor = combo_row(
-			g, "Tone monitor", (const char *[]){ "Off", "On", "Clone", NULL },
-			CLAMP(s.tone_monitor, 0, 2));
-		form->repeater_tone = entry_row(g, "Repeater tone", NULL, 0);
-		if (s.repeater_tone)
-			snprintf(tone, sizeof(tone), "%u.%u", s.repeater_tone / 10,
-				 s.repeater_tone % 10);
-		else
-			snprintf(tone, sizeof(tone), "off");
-		gtk_editable_set_text(GTK_EDITABLE(form->repeater_tone), tone);
-
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Audio & transmit", NULL);
-		form->mic_gain = spin_row(g, "Mic gain", s.mic_gain, 0, 9);
-		form->vox = spin_row(g, "VOX", s.vox, 0, 15);
-		form->vox_tail = spin_row(g, "VOX tail", s.vox_tail, 0, 5000);
-		form->tx_timeout = spin_row(g, "TX timeout", s.tx_timeout, 0, 60);
-		form->key_tones = switch_row(g, "Key tones", s.key_tones);
-
-		g = group_new(ADW_PREFERENCES_PAGE(page), "Display & device", NULL);
-		form->lcd_brightness = spin_row(g, "LCD brightness", s.lcd_brightness, 0, 10);
-		form->lcd_timeout = spin_row(g, "LCD timeout", s.lcd_timeout, 0, 60);
-		form->power_save = switch_row(g, "Power save", s.power_save);
-		form->bluetooth = switch_row(g, "Bluetooth", s.bluetooth);
-		form->key_lock = switch_row(g, "Key lock", s.key_lock);
-		form->scan_resume = combo_row(
-			g, "Scan resume", (const char *[]){ "Time", "Hold", "Seek", NULL },
-			CLAMP(s.scan_resume, 0, 2));
-	} else {
+	if (cps_gtk_is_tyt(st))
+		build_tyt_page(form, ADW_PREFERENCES_PAGE(page), &s);
+	else if (cps_gtk_is_nicfw(st))
+		build_nicfw_page(form, ADW_PREFERENCES_PAGE(page), &s);
+	else {
 		g = group_new(ADW_PREFERENCES_PAGE(page), "Settings",
 			      "This backend exposes a generic settings subset");
 		form->mic_gain = spin_row(g, "Mic gain", s.mic_gain, 0, 9);

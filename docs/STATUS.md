@@ -40,12 +40,14 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **TYT general settings** — mic/VOX/backlight/tones/power-save/key-lock via Settings tab
 - [x] **TYT boot intro lines** — intro line 1/2 on Settings tab
 - [x] **TYT MD-380/390 map** — single-segment layout, 1000 ch/contacts, `.rdt` 262709
+- [x] **TYT full general settings** — complete `0xB0` block on Settings tab
 
 ## Next (in order)
 
 1. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
 2. [ ] BTECH DMR-6x2 / Baofeng DM-32UV
-3. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+3. [ ] TYT menu / button / boot-zone settings blocks
+4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
 
 ## Radio roadmap notes
 

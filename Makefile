@@ -26,6 +26,7 @@ TYT_SRCS = backends/tyt/backend.c \
 	backends/tyt/protocol.c \
 	backends/tyt/image.c \
 	backends/tyt/codeplug.c \
+	backends/tyt/settings.c \
 	backends/tyt/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS)
 CLI_SRCS = ui/cli/main.c
