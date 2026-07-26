@@ -39,6 +39,14 @@ static struct at_priv *at_priv(struct cps_session *s)
 	return s ? (struct at_priv *)s->priv : NULL;
 }
 
+/* cps_* names are 32 bytes; AT_* names are AT_NAME_LEN (17). Truncate safely. */
+static void at_copy_name(char *dst, size_t dst_sz, const char *src)
+{
+	if (!dst || dst_sz == 0)
+		return;
+	snprintf(dst, dst_sz, "%.*s", (int)dst_sz - 1, src ? src : "");
+}
+
 static void at_drop_schema(struct at_priv *priv)
 {
 	if (!priv)
@@ -651,7 +659,7 @@ static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->index = in->number - 1;
-	snprintf(out->name, sizeof(out->name), "%s", in->name);
+	at_copy_name(out->name, sizeof(out->name), in->name);
 	out->rx_hz = in->rx_hz;
 	out->tx_hz = in->tx_hz;
 	at_tone_from_cps(in->rx_tone, &out->rx_ctcss, &out->rx_dcs);
@@ -782,7 +790,7 @@ static int at_put_contact(struct cps_session *s, const struct cps_contact *in)
 		memset(c, 0, sizeof(*c));
 		c->index = in->number - 1;
 	}
-	snprintf(c->name, sizeof(c->name), "%s", in->name);
+	at_copy_name(c->name, sizeof(c->name), in->name);
 	c->number = in->id;
 	c->type = (uint8_t)(in->type < 0 ? 0 : (in->type > 2 ? 2 : in->type));
 	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
@@ -886,7 +894,7 @@ static int at_put_zone(struct cps_session *s, const struct cps_zone *in)
 		memset(z, 0, sizeof(*z));
 		z->index = in->number - 1;
 	}
-	snprintf(z->name, sizeof(z->name), "%s", in->name);
+	at_copy_name(z->name, sizeof(z->name), in->name);
 	n = in->nchannels;
 	if (n < 0)
 		n = 0;
@@ -968,7 +976,7 @@ static int at_put_radio_id(struct cps_session *s, const struct cps_radio_id *in)
 		memset(r, 0, sizeof(*r));
 		r->index = in->number - 1;
 	}
-	snprintf(r->name, sizeof(r->name), "%s", in->name);
+	at_copy_name(r->name, sizeof(r->name), in->name);
 	r->number = in->id;
 	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
 		at_codeplug_free(&cp);
@@ -1050,7 +1058,7 @@ static int at_put_scan_list(struct cps_session *s, const struct cps_scan_list *i
 		memset(sl, 0, sizeof(*sl));
 		sl->index = in->number - 1;
 	}
-	snprintf(sl->name, sizeof(sl->name), "%s", in->name);
+	at_copy_name(sl->name, sizeof(sl->name), in->name);
 	n = in->nmembers;
 	if (n < 0)
 		n = 0;
@@ -1146,7 +1154,7 @@ static int at_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
 		memset(g, 0, sizeof(*g));
 		g->index = in->number - 1;
 	}
-	snprintf(g->name, sizeof(g->name), "%s", in->name);
+	at_copy_name(g->name, sizeof(g->name), in->name);
 	n = in->nmembers;
 	if (n < 0)
 		n = 0;

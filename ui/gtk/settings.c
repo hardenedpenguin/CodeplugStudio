@@ -79,7 +79,8 @@ static AdwPreferencesGroup *group_new(AdwPreferencesPage *page, const char *titl
 				      const char *desc)
 {
 	AdwPreferencesGroup *g = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-	adw_preferences_group_set_title(g, title);
+	if (title)
+		adw_preferences_group_set_title(g, title);
 	if (desc)
 		adw_preferences_group_set_description(g, desc);
 	adw_preferences_page_add(page, g);
@@ -353,7 +354,7 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->intro_line2 = entry_row(g, "Intro line 2", s->intro_line2, 10);
 	form->intro_picture = switch_row(g, "Intro picture", s->intro_picture);
 
-	g = group_new(page, "Audio & tones", NULL);
+	g = group_new(page, "Audio and tones", NULL);
 	form->mic_gain = spin_row(g, "Mic gain", s->mic_gain, 0, 6);
 	form->vox = spin_row(g, "VOX sensitivity", s->vox ? s->vox : 1, 1, 10);
 	form->key_tones = switch_row(g, "Keypad tones", s->key_tones);
@@ -367,7 +368,7 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 		combo_row(g, "Monitor type", (const char *[]){ "Silent", "Open squelch", NULL },
 			  s->tone_monitor ? 1 : 0);
 
-	g = group_new(page, "Display & power", NULL);
+	g = group_new(page, "Display and power", NULL);
 	form->backlight =
 		combo_row(g, "Backlight",
 			  (const char *[]){ "Always on", "5 seconds", "10 seconds", "15 seconds",
@@ -409,7 +410,7 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->scan_hang_analog_ms =
 		spin_row(g, "Scan hang analog (ms)", s->scan_hang_analog_ms, 0, 10000);
 
-	g = group_new(page, "Alerts & lone worker", NULL);
+	g = group_new(page, "Alerts and lone worker", NULL);
 	form->low_battery_s = spin_row(g, "Low battery interval (s)", s->low_battery_s, 0, 635);
 	form->call_alert_s =
 		spin_row(g, "Call alert duration (s, 0=continuous)", s->call_alert_s, 0, 1200);
@@ -479,14 +480,14 @@ static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
 		snprintf(tone, sizeof(tone), "off");
 	gtk_editable_set_text(GTK_EDITABLE(form->repeater_tone), tone);
 
-	g = group_new(page, "Audio & transmit", NULL);
+	g = group_new(page, "Audio and transmit", NULL);
 	form->mic_gain = spin_row(g, "Mic gain", s->mic_gain, 0, 9);
 	form->vox = spin_row(g, "VOX", s->vox, 0, 15);
 	form->vox_tail = spin_row(g, "VOX tail", s->vox_tail, 0, 5000);
 	form->tx_timeout = spin_row(g, "TX timeout", s->tx_timeout, 0, 60);
 	form->key_tones = switch_row(g, "Key tones", s->key_tones);
 
-	g = group_new(page, "Display & device", NULL);
+	g = group_new(page, "Display and device", NULL);
 	form->lcd_brightness = spin_row(g, "LCD brightness", s->lcd_brightness, 0, 10);
 	form->lcd_timeout = spin_row(g, "LCD timeout", s->lcd_timeout, 0, 60);
 	form->power_save = switch_row(g, "Power save", s->power_save);
