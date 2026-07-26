@@ -112,8 +112,12 @@ static AdwEntryRow *entry_row(AdwPreferencesGroup *g, const char *title, const c
 	AdwEntryRow *row = ADW_ENTRY_ROW(adw_entry_row_new());
 	adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
 	gtk_editable_set_text(GTK_EDITABLE(row), text ? text : "");
+#if ADW_CHECK_VERSION(1, 6, 0)
 	if (max_len > 0)
 		adw_entry_row_set_max_length(row, max_len);
+#else
+	(void)max_len;
+#endif
 	adw_preferences_group_add(g, GTK_WIDGET(row));
 	return row;
 }
@@ -185,7 +189,7 @@ static void apply_keypad_lock(SettingsForm *form, struct cps_settings *s)
 	}
 }
 
-static void on_settings_apply(AdwButtonRow *btn, gpointer data)
+static void on_settings_apply(GtkButton *btn, gpointer data)
 {
 	SettingsForm *form = data;
 	AppState *st = form->st;
@@ -500,7 +504,7 @@ static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
 
 void cps_gtk_settings_reload(AppState *st)
 {
-	GtkWidget *child, *page, *apply;
+	GtkWidget *child, *page, *apply, *outer;
 	SettingsForm *form;
 	struct cps_settings s;
 	AdwPreferencesGroup *g;
@@ -522,6 +526,10 @@ void cps_gtk_settings_reload(AppState *st)
 	form = g_malloc0(sizeof(*form));
 	form->st = st;
 
+	outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	gtk_widget_set_vexpand(outer, TRUE);
+	gtk_widget_set_hexpand(outer, TRUE);
+
 	page = adw_preferences_page_new();
 	gtk_widget_set_vexpand(page, TRUE);
 	gtk_widget_set_hexpand(page, TRUE);
@@ -541,15 +549,19 @@ void cps_gtk_settings_reload(AppState *st)
 		form->key_lock = switch_row(g, "Key lock", s.key_lock);
 	}
 
-	g = group_new(ADW_PREFERENCES_PAGE(page), NULL, NULL);
-	apply = adw_button_row_new();
-	adw_preferences_row_set_title(ADW_PREFERENCES_ROW(apply), "Apply settings");
+	/* GtkButton stays compatible with Ubuntu 24.04 libadwaita 1.5 (no AdwButtonRow). */
+	apply = gtk_button_new_with_label("Apply settings");
 	gtk_widget_add_css_class(apply, "suggested-action");
-	g_signal_connect(apply, "activated", G_CALLBACK(on_settings_apply), form);
-	adw_preferences_group_add(g, apply);
+	gtk_widget_set_halign(apply, GTK_ALIGN_START);
+	gtk_widget_set_margin_start(apply, 12);
+	gtk_widget_set_margin_end(apply, 12);
+	gtk_widget_set_margin_bottom(apply, 12);
+	g_signal_connect(apply, "clicked", G_CALLBACK(on_settings_apply), form);
 
 	g_object_set_data_full(G_OBJECT(st->settings_host), "settings-form", form, g_free);
-	gtk_box_append(GTK_BOX(st->settings_host), page);
+	gtk_box_append(GTK_BOX(outer), page);
+	gtk_box_append(GTK_BOX(outer), apply);
+	gtk_box_append(GTK_BOX(st->settings_host), outer);
 }
 
 void cps_gtk_settings_build(AppState *st)
