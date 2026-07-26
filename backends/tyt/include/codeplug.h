@@ -24,4 +24,7 @@ int tyt_cp_put_rx_group(struct tyt_image *img, const struct cps_rx_group *in);
 int tyt_cp_list_radio_ids(const struct tyt_image *img, struct cps_radio_id *out, size_t cap);
 int tyt_cp_put_radio_id(struct tyt_image *img, const struct cps_radio_id *in);
 
+int tyt_cp_get_settings(const struct tyt_image *img, struct cps_settings *out);
+int tyt_cp_put_settings(struct tyt_image *img, const struct cps_settings *in);
+
 #endif /* TYT_CODEPLUG_H */

@@ -357,12 +357,24 @@ static int tyt_put_radio_id(struct cps_session *s, const struct cps_radio_id *in
 	return priv ? tyt_cp_put_radio_id(&priv->image, in) : -1;
 }
 
+static int tyt_get_settings(struct cps_session *s, struct cps_settings *out)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_get_settings(&priv->image, out) : -1;
+}
+
+static int tyt_put_settings(struct cps_session *s, const struct cps_settings *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_settings(&priv->image, in) : -1;
+}
+
 const struct cps_backend cps_backend_tyt = {
 	.id = "tyt",
 	.display_name = "TYT / Retevis (MD-UV380/390, MD-2017, …)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
 			CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS | CPS_CAP_RX_GROUPS |
-			CPS_CAP_RADIO_IDS,
+			CPS_CAP_RADIO_IDS | CPS_CAP_SETTINGS,
 	.probe = tyt_probe,
 	.open = tyt_open,
 	.close = tyt_close,
@@ -387,4 +399,6 @@ const struct cps_backend cps_backend_tyt = {
 	.put_rx_group = tyt_put_rx_group,
 	.list_radio_ids = tyt_list_radio_ids,
 	.put_radio_id = tyt_put_radio_id,
+	.get_settings = tyt_get_settings,
+	.put_settings = tyt_put_settings,
 };

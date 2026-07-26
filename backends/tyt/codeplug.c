@@ -449,3 +449,80 @@ int tyt_cp_put_radio_id(struct tyt_image *img, const struct cps_radio_id *in)
 	tyt_write_name(set + 0x70, 16, in->name);
 	return 0;
 }
+
+/* UV380/390 general settings @ TYT_ADDR_SETTINGS (qdmr layout). Only fields that
+ * overlap cps_settings are exposed; others are left untouched on put. */
+int tyt_cp_get_settings(const struct tyt_image *img, struct cps_settings *out)
+{
+	const uint8_t *set;
+	unsigned bcl;
+
+	if (!img || !img->have || !out)
+		return -1;
+	set = tyt_image_ptr(img, TYT_ADDR_SETTINGS, TYT_SETTINGS_SIZE);
+	if (!set)
+		return -1;
+
+	memset(out, 0, sizeof(*out));
+	/* Mic gain: 3 bits @ 0xa0:3, range 0–6 */
+	out->mic_gain = tyt_get_bits(set[0xa0], 3, 3);
+	/* Backlight: 2 bits @ 0x55:0 → 0=always, else n×5 seconds */
+	bcl = tyt_get_bits(set[0x55], 0, 2);
+	out->lcd_timeout = (uint8_t)(bcl * 5u);
+	/* VOX sensitivity 1–10 @ 0x4b */
+	out->vox = set[0x4b];
+	/* Keypad tones @ 0x42 bit 5 */
+	out->key_tones = tyt_get_bits(set[0x42], 5, 1);
+	/* Save-mode RX (power save) @ 0x41 bit 1 */
+	out->power_save = tyt_get_bits(set[0x41], 1, 1);
+	/* Password/key lock enable (inverted bit @ 0x41:5) */
+	out->key_lock = tyt_get_bits(set[0x41], 5, 1) ? 0 : 1;
+	/* Channel-free indication tone (inverted @ 0x41:4) → STE-ish */
+	out->ste = tyt_get_bits(set[0x41], 4, 1) ? 0 : 1;
+	/* Monitor type @ 0x40:4 — 0 silent / 1 open squelch */
+	out->tone_monitor = tyt_get_bits(set[0x40], 4, 1);
+	return 0;
+}
+
+int tyt_cp_put_settings(struct tyt_image *img, const struct cps_settings *in)
+{
+	uint8_t *set;
+	unsigned bcl;
+	uint8_t mic, vox;
+
+	if (!img || !in)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	set = tyt_image_ptr_mut(img, TYT_ADDR_SETTINGS, TYT_SETTINGS_SIZE);
+	if (!set)
+		return -1;
+
+	mic = in->mic_gain > 6 ? 6 : in->mic_gain;
+	tyt_set_bits(&set[0xa0], 3, 3, mic);
+
+	if (in->lcd_timeout == 0)
+		bcl = 0;
+	else {
+		bcl = in->lcd_timeout / 5u;
+		if (bcl < 1)
+			bcl = 1;
+		if (bcl > 3)
+			bcl = 3;
+	}
+	tyt_set_bits(&set[0x55], 0, 2, (uint8_t)bcl);
+
+	vox = in->vox;
+	if (vox < 1)
+		vox = 1;
+	if (vox > 10)
+		vox = 10;
+	set[0x4b] = vox;
+
+	tyt_set_bits(&set[0x42], 5, 1, in->key_tones ? 1 : 0);
+	tyt_set_bits(&set[0x41], 1, 1, in->power_save ? 1 : 0);
+	tyt_set_bits(&set[0x41], 5, 1, in->key_lock ? 0 : 1);
+	tyt_set_bits(&set[0x41], 4, 1, in->ste ? 0 : 1);
+	tyt_set_bits(&set[0x40], 4, 1, in->tone_monitor ? 1 : 0);
+	return 0;
+}

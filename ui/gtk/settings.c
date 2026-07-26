@@ -114,7 +114,7 @@ void cps_gtk_settings_reload(AppState *st)
 
 	if (!st->session || !st->session->backend || !st->session->backend->get_settings) {
 		gtk_box_append(GTK_BOX(st->settings_host),
-			       gtk_label_new("Settings are available for nicFW codeplugs."));
+			       gtk_label_new("Settings are available for nicFW and TYT codeplugs."));
 		return;
 	}
 	if (st->session->backend->get_settings(st->session, &s) != 0) {
