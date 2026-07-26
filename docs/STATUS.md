@@ -38,10 +38,11 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **TYT/Retevis backend (UV380 family)** — DFU read/write, channels/contacts/zones, `.tytcp`
 - [x] **TYT scan lists / RX groups / radio ID** + official `.rdt` import/export
 - [x] **TYT general settings** — mic/VOX/backlight/tones/power-save/key-lock via Settings tab
+- [x] **TYT boot intro lines** — intro line 1/2 on Settings tab
 
 ## Next (in order)
 
-1. [ ] TYT: MD-380 single-band map; boot intro lines / richer settings
+1. [ ] TYT: MD-380 single-band map
 2. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
 3. [ ] BTECH DMR-6x2 / Baofeng DM-32UV
 4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos

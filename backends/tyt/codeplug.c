@@ -481,6 +481,8 @@ int tyt_cp_get_settings(const struct tyt_image *img, struct cps_settings *out)
 	out->ste = tyt_get_bits(set[0x41], 4, 1) ? 0 : 1;
 	/* Monitor type @ 0x40:4 — 0 silent / 1 open squelch */
 	out->tone_monitor = tyt_get_bits(set[0x40], 4, 1);
+	tyt_read_name(set + 0x00, 10, out->intro_line1, sizeof(out->intro_line1));
+	tyt_read_name(set + 0x14, 10, out->intro_line2, sizeof(out->intro_line2));
 	return 0;
 }
 
@@ -524,5 +526,7 @@ int tyt_cp_put_settings(struct tyt_image *img, const struct cps_settings *in)
 	tyt_set_bits(&set[0x41], 5, 1, in->key_lock ? 0 : 1);
 	tyt_set_bits(&set[0x41], 4, 1, in->ste ? 0 : 1);
 	tyt_set_bits(&set[0x40], 4, 1, in->tone_monitor ? 1 : 0);
+	tyt_write_name(set + 0x00, 10, in->intro_line1);
+	tyt_write_name(set + 0x14, 10, in->intro_line2);
 	return 0;
 }

@@ -2,9 +2,12 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
 	AppState *st;
+	GtkEntry *intro_line1;
+	GtkEntry *intro_line2;
 	GtkSpinButton *squelch;
 	GtkDropDown *dual_watch;
 	GtkDropDown *active_vfo;
@@ -76,6 +79,12 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 			s.repeater_tone = (uint16_t)whole;
 		else
 			s.repeater_tone = 0;
+	}
+	{
+		const char *t = gtk_editable_get_text(GTK_EDITABLE(form->intro_line1));
+		snprintf(s.intro_line1, sizeof(s.intro_line1), "%s", t ? t : "");
+		t = gtk_editable_get_text(GTK_EDITABLE(form->intro_line2));
+		snprintf(s.intro_line2, sizeof(s.intro_line2), "%s", t ? t : "");
 	}
 
 	if (st->session->backend->put_settings(st->session, &s) != 0) {
@@ -162,6 +171,14 @@ void cps_gtk_settings_reload(AppState *st)
 		n++;                                                           \
 	} while (0)
 
+		form->intro_line1 = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_text(GTK_EDITABLE(form->intro_line1), s.intro_line1);
+		gtk_entry_set_max_length(form->intro_line1, 10);
+		ROW("Intro line 1", form->intro_line1);
+		form->intro_line2 = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_text(GTK_EDITABLE(form->intro_line2), s.intro_line2);
+		gtk_entry_set_max_length(form->intro_line2, 10);
+		ROW("Intro line 2", form->intro_line2);
 		form->squelch = GTK_SPIN_BUTTON(spin_u8(s.squelch, 0, 9));
 		ROW("Squelch", form->squelch);
 		form->dual_watch = bool_dd(s.dual_watch);

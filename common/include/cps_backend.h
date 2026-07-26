@@ -96,6 +96,8 @@ struct cps_settings {
 	uint8_t scan_resume;
 	uint8_t tone_monitor;
 	uint16_t repeater_tone; /* 0.1 Hz CTCSS units */
+	char intro_line1[32];
+	char intro_line2[32];
 };
 
 struct cps_band_plan {
