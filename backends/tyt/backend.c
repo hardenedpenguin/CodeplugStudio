@@ -145,6 +145,13 @@ static void map_model_name(const char *id, char *model, size_t model_sz)
 		snprintf(model, model_sz, "%s", id);
 }
 
+static enum tyt_family family_from_radio_id(const char *id)
+{
+	if (id && (strcmp(id, "DR780") == 0 || strcmp(id, "MD390") == 0))
+		return TYT_FAMILY_MD380;
+	return TYT_FAMILY_UV380;
+}
+
 static int tyt_identify_session(struct cps_session *s, struct cps_identity *id)
 {
 	struct tyt_priv *priv = tyt_priv(s);
@@ -166,46 +173,58 @@ static int tyt_identify_session(struct cps_session *s, struct cps_identity *id)
 static int dump_segments(struct tyt_dfu *dfu, struct tyt_image *img, cps_progress_fn cb,
 			 void *ud)
 {
-	uint64_t total = TYT_SEG0_SIZE + TYT_SEG1_SIZE;
+	uint64_t total;
 	uint64_t done = 0;
 
 	if (tyt_image_alloc(img) != 0)
 		return -1;
+	total = TYT_SEG0_SIZE;
+	if (img->family == TYT_FAMILY_UV380)
+		total += TYT_SEG1_SIZE;
 	if (tyt_mem_read(dfu, TYT_SEG0_ADDR, img->seg0, TYT_SEG0_SIZE) != 0)
 		return -1;
 	done = TYT_SEG0_SIZE;
 	if (cb)
 		cb((unsigned long)done, (unsigned long)total, "memory", ud);
-	if (tyt_mem_read(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
-		return -1;
-	done = total;
-	if (cb)
-		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	if (img->family == TYT_FAMILY_UV380) {
+		if (tyt_mem_read(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
+			return -1;
+		done = total;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	}
 	return 0;
 }
 
 static int restore_segments(struct tyt_dfu *dfu, struct tyt_image *img, cps_progress_fn cb,
 			    void *ud)
 {
-	uint64_t total = TYT_SEG0_SIZE + TYT_SEG1_SIZE;
+	uint64_t total;
 	uint64_t done = 0;
 
 	if (!img->have)
 		return -1;
+	total = TYT_SEG0_SIZE;
+	if (img->family == TYT_FAMILY_UV380)
+		total += TYT_SEG1_SIZE;
 	if (tyt_mem_erase(dfu, TYT_SEG0_ADDR, TYT_SEG0_SIZE) != 0)
 		return -1;
-	if (tyt_mem_erase(dfu, TYT_SEG1_ADDR, TYT_SEG1_SIZE) != 0)
-		return -1;
+	if (img->family == TYT_FAMILY_UV380) {
+		if (tyt_mem_erase(dfu, TYT_SEG1_ADDR, TYT_SEG1_SIZE) != 0)
+			return -1;
+	}
 	if (tyt_mem_write(dfu, TYT_SEG0_ADDR, img->seg0, TYT_SEG0_SIZE) != 0)
 		return -1;
 	done = TYT_SEG0_SIZE;
 	if (cb)
 		cb((unsigned long)done, (unsigned long)total, "memory", ud);
-	if (tyt_mem_write(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
-		return -1;
-	done = total;
-	if (cb)
-		cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	if (img->family == TYT_FAMILY_UV380) {
+		if (tyt_mem_write(dfu, TYT_SEG1_ADDR, img->seg1, TYT_SEG1_SIZE) != 0)
+			return -1;
+		done = total;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "memory", ud);
+	}
 	return 0;
 }
 
@@ -215,6 +234,7 @@ static int tyt_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 
 	if (!priv || !priv->dfu)
 		return -1;
+	tyt_image_set_family(&priv->image, family_from_radio_id(priv->radio_id));
 	if (dump_segments(priv->dfu, &priv->image, cb, ud) != 0)
 		return -1;
 	map_model_name(priv->radio_id, priv->image.model, sizeof(priv->image.model));
@@ -371,7 +391,7 @@ static int tyt_put_settings(struct cps_session *s, const struct cps_settings *in
 
 const struct cps_backend cps_backend_tyt = {
 	.id = "tyt",
-	.display_name = "TYT / Retevis (MD-UV380/390, MD-2017, …)",
+	.display_name = "TYT / Retevis (MD-UV380/390, MD-380/390, MD-2017, …)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
 			CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS | CPS_CAP_RX_GROUPS |
 			CPS_CAP_RADIO_IDS | CPS_CAP_SETTINGS,

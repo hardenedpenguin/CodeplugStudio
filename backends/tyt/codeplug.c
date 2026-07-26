@@ -74,9 +74,10 @@ int tyt_cp_list_channels(const struct tyt_image *img, struct cps_channel *out, s
 
 	if (!img || !img->have || !out)
 		return -1;
-	for (int i = 0; i < TYT_NUM_CHANNELS && (size_t)n < cap; i++) {
+	int nch = tyt_num_channels(img);
+	for (int i = 0; i < nch && (size_t)n < cap; i++) {
 		const uint8_t *raw =
-			tyt_image_ptr(img, TYT_ADDR_CHANNELS + (uint32_t)i * TYT_CHANNEL_SIZE,
+			tyt_image_ptr(img, tyt_addr_channels(img) + (uint32_t)i * TYT_CHANNEL_SIZE,
 				      TYT_CHANNEL_SIZE);
 		if (!raw || !ch_valid(raw))
 			continue;
@@ -89,9 +90,9 @@ int tyt_cp_get_channel(const struct tyt_image *img, int number, struct cps_chann
 {
 	const uint8_t *raw;
 
-	if (!img || !out || number < 1 || number > TYT_NUM_CHANNELS)
+	if (!img || !out || number < 1 || number > tyt_num_channels(img))
 		return -1;
-	raw = tyt_image_ptr(img, TYT_ADDR_CHANNELS + (uint32_t)(number - 1) * TYT_CHANNEL_SIZE,
+	raw = tyt_image_ptr(img, tyt_addr_channels(img) + (uint32_t)(number - 1) * TYT_CHANNEL_SIZE,
 			    TYT_CHANNEL_SIZE);
 	if (!raw || !ch_valid(raw))
 		return -1;
@@ -103,12 +104,12 @@ int tyt_cp_put_channel(struct tyt_image *img, const struct cps_channel *in)
 {
 	uint8_t *raw;
 
-	if (!img || !in || in->number < 1 || in->number > TYT_NUM_CHANNELS)
+	if (!img || !in || in->number < 1 || in->number > tyt_num_channels(img))
 		return -1;
 	if (tyt_image_alloc(img) != 0)
 		return -1;
 	raw = tyt_image_ptr_mut(img,
-				TYT_ADDR_CHANNELS + (uint32_t)(in->number - 1) * TYT_CHANNEL_SIZE,
+				tyt_addr_channels(img) + (uint32_t)(in->number - 1) * TYT_CHANNEL_SIZE,
 				TYT_CHANNEL_SIZE);
 	if (!raw)
 		return -1;
@@ -129,9 +130,10 @@ int tyt_cp_list_contacts(const struct tyt_image *img, struct cps_contact *out, s
 
 	if (!img || !img->have || !out)
 		return -1;
-	for (int i = 0; i < TYT_NUM_CONTACTS && (size_t)n < cap; i++) {
+	int nct = tyt_num_contacts(img);
+	for (int i = 0; i < nct && (size_t)n < cap; i++) {
 		const uint8_t *raw =
-			tyt_image_ptr(img, TYT_ADDR_CONTACTS + (uint32_t)i * TYT_CONTACT_SIZE,
+			tyt_image_ptr(img, tyt_addr_contacts(img) + (uint32_t)i * TYT_CONTACT_SIZE,
 				      TYT_CONTACT_SIZE);
 		uint8_t ctype;
 		if (!raw || !contact_valid(raw))
@@ -158,12 +160,12 @@ int tyt_cp_put_contact(struct tyt_image *img, const struct cps_contact *in)
 	uint8_t *raw;
 	uint8_t ctype;
 
-	if (!img || !in || in->number < 1 || in->number > TYT_NUM_CONTACTS)
+	if (!img || !in || in->number < 1 || in->number > tyt_num_contacts(img))
 		return -1;
 	if (tyt_image_alloc(img) != 0)
 		return -1;
 	raw = tyt_image_ptr_mut(img,
-				TYT_ADDR_CONTACTS + (uint32_t)(in->number - 1) * TYT_CONTACT_SIZE,
+				tyt_addr_contacts(img) + (uint32_t)(in->number - 1) * TYT_CONTACT_SIZE,
 				TYT_CONTACT_SIZE);
 	if (!raw)
 		return -1;
@@ -191,9 +193,7 @@ static void zone_collect(const struct tyt_image *img, int index, struct cps_zone
 {
 	const uint8_t *z = tyt_image_ptr(img, TYT_ADDR_ZONES + (uint32_t)index * TYT_ZONE_SIZE,
 					 TYT_ZONE_SIZE);
-	const uint8_t *ext =
-		tyt_image_ptr(img, TYT_ADDR_ZONEEXTS + (uint32_t)index * TYT_ZONEEXT_SIZE,
-			      TYT_ZONEEXT_SIZE);
+	const uint8_t *ext = NULL;
 
 	memset(out, 0, sizeof(*out));
 	out->number = index + 1;
@@ -201,7 +201,11 @@ static void zone_collect(const struct tyt_image *img, int index, struct cps_zone
 		return;
 	tyt_read_name(z, 16, out->name, sizeof(out->name));
 
-	/* Prefer ZoneExt A/B (64+64); fall back to base 16 members. */
+	if (tyt_has_zoneext(img))
+		ext = tyt_image_ptr(img, TYT_ADDR_ZONEEXTS + (uint32_t)index * TYT_ZONEEXT_SIZE,
+				    TYT_ZONEEXT_SIZE);
+
+	/* UV380: prefer ZoneExt A/B; MD-380 / fallback: base 16 members. */
 	if (ext) {
 		for (int i = 0; i < 48 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
 			uint16_t m = tyt_u16_le(ext + i * 2);
@@ -256,8 +260,8 @@ int tyt_cp_get_zone(const struct tyt_image *img, int number, struct cps_zone *ou
 
 int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
 {
-	uint8_t *z, *ext;
-	int i, na = 0;
+	uint8_t *z, *ext = NULL;
+	int i, na = 0, max_base = 16;
 
 	if (!img || !in || in->number < 1 || in->number > TYT_NUM_ZONES)
 		return -1;
@@ -265,30 +269,43 @@ int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
 		return -1;
 	z = tyt_image_ptr_mut(img, TYT_ADDR_ZONES + (uint32_t)(in->number - 1) * TYT_ZONE_SIZE,
 			      TYT_ZONE_SIZE);
-	ext = tyt_image_ptr_mut(
-		img, TYT_ADDR_ZONEEXTS + (uint32_t)(in->number - 1) * TYT_ZONEEXT_SIZE,
-		TYT_ZONEEXT_SIZE);
-	if (!z || !ext)
+	if (!z)
 		return -1;
+	if (tyt_has_zoneext(img)) {
+		ext = tyt_image_ptr_mut(
+			img, TYT_ADDR_ZONEEXTS + (uint32_t)(in->number - 1) * TYT_ZONEEXT_SIZE,
+			TYT_ZONEEXT_SIZE);
+		if (!ext)
+			return -1;
+		memset(ext, 0, TYT_ZONEEXT_SIZE);
+	}
 	memset(z, 0, TYT_ZONE_SIZE);
-	memset(ext, 0, TYT_ZONEEXT_SIZE);
 	tyt_write_name(z, 16, in->name);
 	na = 0;
-	for (i = 0; i < in->nchannels && na < 48; i++) {
-		if (in->channels[i] < 1)
-			continue;
-		tyt_put_u16_le(ext + na * 2, (uint16_t)in->channels[i]);
-		if (na < 16)
-			tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
-		na++;
-	}
-	{
-		int nb = 0;
-		for (; i < in->nchannels && nb < 48; i++) {
+	if (ext) {
+		for (i = 0; i < in->nchannels && na < 48; i++) {
 			if (in->channels[i] < 1)
 				continue;
-			tyt_put_u16_le(ext + 0x60 + nb * 2, (uint16_t)in->channels[i]);
-			nb++;
+			tyt_put_u16_le(ext + na * 2, (uint16_t)in->channels[i]);
+			if (na < 16)
+				tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
+			na++;
+		}
+		{
+			int nb = 0;
+			for (; i < in->nchannels && nb < 48; i++) {
+				if (in->channels[i] < 1)
+					continue;
+				tyt_put_u16_le(ext + 0x60 + nb * 2, (uint16_t)in->channels[i]);
+				nb++;
+			}
+		}
+	} else {
+		for (i = 0; i < in->nchannels && na < max_base; i++) {
+			if (in->channels[i] < 1)
+				continue;
+			tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
+			na++;
 		}
 	}
 	return 0;
