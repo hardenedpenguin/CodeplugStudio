@@ -29,6 +29,24 @@
 #define TYT_ADDR_ZONEEXTS  0x031000u
 #define TYT_ZONEEXT_SIZE   0xe0u
 
+#define TYT_ADDR_SCANLISTS 0x018860u
+#define TYT_SCANLIST_SIZE  0x68u
+#define TYT_NUM_SCANLISTS  250
+#define TYT_SCAN_MEMBERS   31
+
+#define TYT_ADDR_RXGROUPS  0x00ec20u
+#define TYT_RXGROUP_SIZE   0x60u
+#define TYT_NUM_RXGROUPS   250
+#define TYT_RXG_MEMBERS    32
+
+#define TYT_ADDR_SETTINGS  0x002040u
+#define TYT_SETTINGS_SIZE  0xb0u
+
+/* Official CPS .rdt (MD-UV380/390 / MD-2017) — qdmr UV390FileReader layout */
+#define TYT_RDT_SIZE           852533u
+#define TYT_RDT_SEG0_FILE      0x00002225u
+#define TYT_RDT_SEG1_FILE      0x00040235u
+
 struct tyt_image {
 	uint32_t version;
 	char model[16];
@@ -46,5 +64,7 @@ uint8_t *tyt_image_ptr_mut(struct tyt_image *img, uint32_t addr, uint32_t need);
 
 int tyt_image_save(const struct tyt_image *img, const char *path);
 int tyt_image_load(struct tyt_image *img, const char *path);
+int tyt_image_load_rdt(struct tyt_image *img, const char *path);
+int tyt_image_save_rdt(const struct tyt_image *img, const char *path);
 
 #endif /* TYT_IMAGE_H */

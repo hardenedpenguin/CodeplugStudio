@@ -105,6 +105,8 @@ static const char *backend_for_path(const char *path)
 		return "anytone";
 	if (n >= 6 && strcasecmp(path + n - 6, ".tytcp") == 0)
 		return "tyt";
+	if (n >= 4 && strcasecmp(path + n - 4, ".rdt") == 0)
+		return "tyt";
 	if (n >= 5 && strcasecmp(path + n - 5, ".json") == 0)
 		return "nicfw";
 	return NULL;
@@ -403,7 +405,7 @@ static void do_open_path(AppState *st, const char *path)
 {
 	const char *bid = backend_for_path(path);
 	if (!bid) {
-		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, or .tytcp)");
+		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, .tytcp, or .rdt)");
 		return;
 	}
 	if (session_open_offline(st, bid) != 0) {
@@ -463,6 +465,7 @@ static void action_open(GSimpleAction *a, GVariant *p, gpointer data)
 	gtk_file_filter_add_pattern(filt, "*.h3cp");
 	gtk_file_filter_add_pattern(filt, "*.atcp");
 	gtk_file_filter_add_pattern(filt, "*.tytcp");
+	gtk_file_filter_add_pattern(filt, "*.rdt");
 	gtk_file_filter_add_pattern(filt, "*.json");
 	gtk_file_dialog_set_default_filter(dlg, filt);
 	gtk_file_dialog_open(dlg, GTK_WINDOW(st->win), NULL, on_open_finish, st);

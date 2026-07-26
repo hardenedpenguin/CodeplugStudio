@@ -33,6 +33,15 @@ static int path_is_tytcp(const char *path)
 	return n >= 6 && strcasecmp(path + n - 6, ".tytcp") == 0;
 }
 
+static int path_is_rdt(const char *path)
+{
+	size_t n;
+	if (!path)
+		return 0;
+	n = strlen(path);
+	return n >= 4 && strcasecmp(path + n - 4, ".rdt") == 0;
+}
+
 static int tyt_probe(char *dev_out, size_t dev_out_sz)
 {
 	if (tyt_dfu_probe() != 0)
@@ -243,11 +252,12 @@ static int tyt_import_file(struct cps_session *s, const char *path)
 	struct tyt_priv *priv = tyt_priv(s);
 	if (!priv || !path)
 		return -1;
-	if (!path_is_tytcp(path)) {
-		fprintf(stderr, "tyt: only .tytcp images are supported for import\n");
-		return -1;
-	}
-	return tyt_image_load(&priv->image, path);
+	if (path_is_tytcp(path))
+		return tyt_image_load(&priv->image, path);
+	if (path_is_rdt(path))
+		return tyt_image_load_rdt(&priv->image, path);
+	fprintf(stderr, "tyt: supported imports are .tytcp and .rdt\n");
+	return -1;
 }
 
 static int tyt_export_file(struct cps_session *s, const char *path)
@@ -255,11 +265,12 @@ static int tyt_export_file(struct cps_session *s, const char *path)
 	struct tyt_priv *priv = tyt_priv(s);
 	if (!priv || !priv->image.have || !path)
 		return -1;
-	if (!path_is_tytcp(path)) {
-		fprintf(stderr, "tyt: only .tytcp images are supported for export\n");
-		return -1;
-	}
-	return tyt_image_save(&priv->image, path);
+	if (path_is_tytcp(path))
+		return tyt_image_save(&priv->image, path);
+	if (path_is_rdt(path))
+		return tyt_image_save_rdt(&priv->image, path);
+	fprintf(stderr, "tyt: supported exports are .tytcp and .rdt\n");
+	return -1;
 }
 
 static int tyt_list_channels(struct cps_session *s, struct cps_channel *out, size_t cap)
@@ -310,11 +321,48 @@ static int tyt_put_zone(struct cps_session *s, const struct cps_zone *in)
 	return priv ? tyt_cp_put_zone(&priv->image, in) : -1;
 }
 
+static int tyt_list_scan_lists(struct cps_session *s, struct cps_scan_list *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_scan_lists(&priv->image, out, cap) : -1;
+}
+
+static int tyt_put_scan_list(struct cps_session *s, const struct cps_scan_list *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_scan_list(&priv->image, in) : -1;
+}
+
+static int tyt_list_rx_groups(struct cps_session *s, struct cps_rx_group *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_rx_groups(&priv->image, out, cap) : -1;
+}
+
+static int tyt_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_rx_group(&priv->image, in) : -1;
+}
+
+static int tyt_list_radio_ids(struct cps_session *s, struct cps_radio_id *out, size_t cap)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_list_radio_ids(&priv->image, out, cap) : -1;
+}
+
+static int tyt_put_radio_id(struct cps_session *s, const struct cps_radio_id *in)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	return priv ? tyt_cp_put_radio_id(&priv->image, in) : -1;
+}
+
 const struct cps_backend cps_backend_tyt = {
 	.id = "tyt",
 	.display_name = "TYT / Retevis (MD-UV380/390, MD-2017, …)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
-			CPS_CAP_ZONES,
+			CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS | CPS_CAP_RX_GROUPS |
+			CPS_CAP_RADIO_IDS,
 	.probe = tyt_probe,
 	.open = tyt_open,
 	.close = tyt_close,
@@ -333,4 +381,10 @@ const struct cps_backend cps_backend_tyt = {
 	.list_zones = tyt_list_zones,
 	.get_zone = tyt_get_zone,
 	.put_zone = tyt_put_zone,
+	.list_scan_lists = tyt_list_scan_lists,
+	.put_scan_list = tyt_put_scan_list,
+	.list_rx_groups = tyt_list_rx_groups,
+	.put_rx_group = tyt_put_rx_group,
+	.list_radio_ids = tyt_list_radio_ids,
+	.put_radio_id = tyt_put_radio_id,
 };

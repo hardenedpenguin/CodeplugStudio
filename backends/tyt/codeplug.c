@@ -293,3 +293,159 @@ int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
 	}
 	return 0;
 }
+
+static int scan_valid(const uint8_t *raw)
+{
+	uint16_t c0 = tyt_u16_le(raw);
+	return c0 != 0 && c0 != 0xffff;
+}
+
+int tyt_cp_list_scan_lists(const struct tyt_image *img, struct cps_scan_list *out, size_t cap)
+{
+	int n = 0;
+
+	if (!img || !img->have || !out)
+		return -1;
+	for (int i = 0; i < TYT_NUM_SCANLISTS && (size_t)n < cap; i++) {
+		const uint8_t *raw =
+			tyt_image_ptr(img, TYT_ADDR_SCANLISTS + (uint32_t)i * TYT_SCANLIST_SIZE,
+				      TYT_SCANLIST_SIZE);
+		if (!raw || !scan_valid(raw))
+			continue;
+		memset(&out[n], 0, sizeof(out[n]));
+		out[n].number = i + 1;
+		tyt_read_name(raw, 16, out[n].name, sizeof(out[n].name));
+		for (int m = 0; m < TYT_SCAN_MEMBERS && out[n].nmembers < CPS_MAX_SCAN_MEMBERS;
+		     m++) {
+			uint16_t idx = tyt_u16_le(raw + 0x2a + m * 2);
+			if (!idx)
+				break;
+			out[n].members[out[n].nmembers++] = (int)idx;
+		}
+		n++;
+	}
+	return n;
+}
+
+int tyt_cp_put_scan_list(struct tyt_image *img, const struct cps_scan_list *in)
+{
+	uint8_t *raw;
+	int m;
+
+	if (!img || !in || in->number < 1 || in->number > TYT_NUM_SCANLISTS)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	raw = tyt_image_ptr_mut(img,
+				TYT_ADDR_SCANLISTS + (uint32_t)(in->number - 1) * TYT_SCANLIST_SIZE,
+				TYT_SCANLIST_SIZE);
+	if (!raw)
+		return -1;
+	memset(raw, 0, TYT_SCANLIST_SIZE);
+	tyt_write_name(raw, 16, in->name);
+	tyt_put_u16_le(raw + 0x20, 0xffff);
+	tyt_put_u16_le(raw + 0x22, 0xffff);
+	tyt_put_u16_le(raw + 0x24, 0xffff);
+	raw[0x26] = 0xf1;
+	raw[0x27] = 500 / 25; /* hold time */
+	raw[0x28] = 2000 / 250; /* priority sample */
+	raw[0x29] = 0xff;
+	for (m = 0; m < in->nmembers && m < TYT_SCAN_MEMBERS; m++) {
+		if (in->members[m] < 1)
+			continue;
+		tyt_put_u16_le(raw + 0x2a + m * 2, (uint16_t)in->members[m]);
+	}
+	return 0;
+}
+
+static int rxg_valid(const uint8_t *raw)
+{
+	uint16_t c0 = tyt_u16_le(raw);
+	return c0 != 0 && c0 != 0xffff;
+}
+
+int tyt_cp_list_rx_groups(const struct tyt_image *img, struct cps_rx_group *out, size_t cap)
+{
+	int n = 0;
+
+	if (!img || !img->have || !out)
+		return -1;
+	for (int i = 0; i < TYT_NUM_RXGROUPS && (size_t)n < cap; i++) {
+		const uint8_t *raw =
+			tyt_image_ptr(img, TYT_ADDR_RXGROUPS + (uint32_t)i * TYT_RXGROUP_SIZE,
+				      TYT_RXGROUP_SIZE);
+		if (!raw || !rxg_valid(raw))
+			continue;
+		memset(&out[n], 0, sizeof(out[n]));
+		out[n].number = i + 1;
+		tyt_read_name(raw, 16, out[n].name, sizeof(out[n].name));
+		for (int m = 0; m < TYT_RXG_MEMBERS && out[n].nmembers < CPS_MAX_RXG_MEMBERS;
+		     m++) {
+			uint16_t idx = tyt_u16_le(raw + 0x20 + m * 2);
+			if (!idx)
+				break;
+			out[n].members[out[n].nmembers++] = (int)idx;
+		}
+		n++;
+	}
+	return n;
+}
+
+int tyt_cp_put_rx_group(struct tyt_image *img, const struct cps_rx_group *in)
+{
+	uint8_t *raw;
+	int m;
+
+	if (!img || !in || in->number < 1 || in->number > TYT_NUM_RXGROUPS)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	raw = tyt_image_ptr_mut(img,
+				TYT_ADDR_RXGROUPS + (uint32_t)(in->number - 1) * TYT_RXGROUP_SIZE,
+				TYT_RXGROUP_SIZE);
+	if (!raw)
+		return -1;
+	memset(raw, 0, TYT_RXGROUP_SIZE);
+	tyt_write_name(raw, 16, in->name);
+	for (m = 0; m < in->nmembers && m < TYT_RXG_MEMBERS; m++) {
+		if (in->members[m] < 1)
+			continue;
+		tyt_put_u16_le(raw + 0x20 + m * 2, (uint16_t)in->members[m]);
+	}
+	return 0;
+}
+
+int tyt_cp_list_radio_ids(const struct tyt_image *img, struct cps_radio_id *out, size_t cap)
+{
+	const uint8_t *set;
+
+	if (!img || !img->have || !out || cap < 1)
+		return -1;
+	set = tyt_image_ptr(img, TYT_ADDR_SETTINGS, TYT_SETTINGS_SIZE);
+	if (!set)
+		return 0;
+	memset(&out[0], 0, sizeof(out[0]));
+	out[0].number = 1;
+	out[0].id = tyt_u24_le(set + 0x44);
+	tyt_read_name(set + 0x70, 16, out[0].name, sizeof(out[0].name));
+	if (out[0].id == 0 && !out[0].name[0])
+		return 0;
+	return 1;
+}
+
+int tyt_cp_put_radio_id(struct tyt_image *img, const struct cps_radio_id *in)
+{
+	uint8_t *set;
+
+	if (!img || !in || in->number != 1)
+		return -1;
+	if (tyt_image_alloc(img) != 0)
+		return -1;
+	set = tyt_image_ptr_mut(img, TYT_ADDR_SETTINGS, TYT_SETTINGS_SIZE);
+	if (!set)
+		return -1;
+	tyt_put_u24_le(set + 0x44, in->id);
+	set[0x47] = 0;
+	tyt_write_name(set + 0x70, 16, in->name);
+	return 0;
+}

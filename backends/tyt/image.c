@@ -144,3 +144,68 @@ fail:
 	tyt_image_free(img);
 	return -1;
 }
+
+int tyt_image_load_rdt(struct tyt_image *img, const char *path)
+{
+	FILE *f;
+	long sz;
+
+	if (!img || !path)
+		return -1;
+	tyt_image_free(img);
+	tyt_image_init(img);
+	f = fopen(path, "rb");
+	if (!f)
+		return -1;
+	if (fseek(f, 0, SEEK_END) != 0)
+		goto fail;
+	sz = ftell(f);
+	if (sz != (long)TYT_RDT_SIZE)
+		goto fail;
+	if (tyt_image_alloc(img) != 0)
+		goto fail;
+	if (fseek(f, (long)TYT_RDT_SEG0_FILE, SEEK_SET) != 0)
+		goto fail;
+	if (fread(img->seg0, 1, TYT_SEG0_SIZE, f) != TYT_SEG0_SIZE)
+		goto fail;
+	if (fseek(f, (long)TYT_RDT_SEG1_FILE, SEEK_SET) != 0)
+		goto fail;
+	if (fread(img->seg1, 1, TYT_SEG1_SIZE, f) != TYT_SEG1_SIZE)
+		goto fail;
+	snprintf(img->model, sizeof(img->model), "MD-UV380");
+	fclose(f);
+	return 0;
+fail:
+	fclose(f);
+	tyt_image_free(img);
+	return -1;
+}
+
+int tyt_image_save_rdt(const struct tyt_image *img, const char *path)
+{
+	FILE *f;
+	uint8_t *buf;
+
+	if (!img || !img->have || !path)
+		return -1;
+	buf = calloc(1, TYT_RDT_SIZE);
+	if (!buf)
+		return -1;
+	/* Minimal header: model name at CPS offset 0x125 within header region */
+	memcpy(buf + 0x125, "MD-UV380", 8);
+	memcpy(buf + TYT_RDT_SEG0_FILE, img->seg0, TYT_SEG0_SIZE);
+	memcpy(buf + TYT_RDT_SEG1_FILE, img->seg1, TYT_SEG1_SIZE);
+	f = fopen(path, "wb");
+	if (!f) {
+		free(buf);
+		return -1;
+	}
+	if (fwrite(buf, 1, TYT_RDT_SIZE, f) != TYT_RDT_SIZE) {
+		fclose(f);
+		free(buf);
+		return -1;
+	}
+	fclose(f);
+	free(buf);
+	return 0;
+}

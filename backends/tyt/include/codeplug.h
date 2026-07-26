@@ -15,4 +15,13 @@ int tyt_cp_list_zones(const struct tyt_image *img, struct cps_zone *out, size_t 
 int tyt_cp_get_zone(const struct tyt_image *img, int number, struct cps_zone *out);
 int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in);
 
+int tyt_cp_list_scan_lists(const struct tyt_image *img, struct cps_scan_list *out, size_t cap);
+int tyt_cp_put_scan_list(struct tyt_image *img, const struct cps_scan_list *in);
+
+int tyt_cp_list_rx_groups(const struct tyt_image *img, struct cps_rx_group *out, size_t cap);
+int tyt_cp_put_rx_group(struct tyt_image *img, const struct cps_rx_group *in);
+
+int tyt_cp_list_radio_ids(const struct tyt_image *img, struct cps_radio_id *out, size_t cap);
+int tyt_cp_put_radio_id(struct tyt_image *img, const struct cps_radio_id *in);
+
 #endif /* TYT_CODEPLUG_H */
