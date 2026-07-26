@@ -27,7 +27,8 @@ jobs:
             lintian \
             pkg-config \
             libgtk-4-dev \
-            libadwaita-1-dev
+            libadwaita-1-dev \
+            libusb-1.0-0-dev
 
       - name: Build and lint package
         run: make lint
