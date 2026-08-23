@@ -206,7 +206,10 @@ uint32_t at_addr_io_part(uint32_t addr)
 		return CPS_IO_CHANNELS;
 
 	if (addr == 0x01000000u || addr == 0x024C1300u || addr == 0x02500100u ||
-	    addr == 0x02540000u)
+	    addr == 0x02500300u || addr == 0x02540000u)
+		return CPS_IO_ZONES;
+	/* Combined Zone A+B selected-channel bank (newer memmaps). */
+	if (addr >= 0x02500100u && addr < 0x02500630u)
 		return CPS_IO_ZONES;
 	/* Zone channel list banks also sit near 0x01000000 */
 	if (addr >= 0x01000000u && addr < 0x01040000u)

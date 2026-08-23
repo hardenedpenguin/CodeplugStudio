@@ -35,48 +35,123 @@ void cps_gtk_set_dirty(AppState *st, int dirty)
 	gtk_window_set_title(GTK_WINDOW(st->win), title);
 }
 
-static void page_set_visible(AppState *st, GtkWidget *child, int visible)
+static void nav_set_visible(GtkWidget *btn, int visible)
 {
-	AdwViewStackPage *page;
+	if (btn)
+		gtk_widget_set_visible(btn, !!visible);
+}
 
-	if (!st->stack || !child)
+static int nav_page_allowed(AppState *st, GtkWidget *page, uint32_t caps, int optional)
+{
+	if (!page)
+		return 0;
+	if (page == st->channels_host)
+		return 1;
+	if (page == st->settings_host)
+		return !!(caps & CPS_CAP_SETTINGS);
+	if (page == st->bands_host)
+		return !!(caps & CPS_CAP_BAND_PLANS);
+	if (page == st->contacts_host)
+		return !!(caps & CPS_CAP_CONTACTS);
+	if (page == st->zones_host)
+		return !!(caps & CPS_CAP_ZONES);
+	if (page == st->radio_ids_host)
+		return !!(caps & CPS_CAP_RADIO_IDS);
+	if (page == st->scan_lists_host)
+		return !!(caps & CPS_CAP_SCAN_LISTS);
+	if (page == st->rx_groups_host)
+		return !!(caps & CPS_CAP_RX_GROUPS);
+	if (page == st->optional_host)
+		return optional;
+	return 0;
+}
+
+static void page_reload_on_show(AppState *st, GtkWidget *page)
+{
+	if (page == st->settings_host)
+		cps_gtk_settings_reload(st);
+	else if (page == st->bands_host)
+		cps_gtk_bands_reload(st);
+}
+
+static void nav_sync_active(AppState *st)
+{
+	GtkWidget *visible;
+	struct {
+		GtkWidget *btn;
+		GtkWidget *page;
+	} map[] = {
+		{ st->nav_channels, st->channels_host },
+		{ st->nav_settings, st->settings_host },
+		{ st->nav_bands, st->bands_host },
+		{ st->nav_contacts, st->contacts_host },
+		{ st->nav_zones, st->zones_host },
+		{ st->nav_radio_ids, st->radio_ids_host },
+		{ st->nav_scan, st->scan_lists_host },
+		{ st->nav_rx_groups, st->rx_groups_host },
+		{ st->nav_optional, st->optional_host },
+	};
+
+	if (!st->stack)
 		return;
-	page = adw_view_stack_get_page(st->stack, child);
-	if (page)
-		adw_view_stack_page_set_visible(page, !!visible);
+	visible = adw_view_stack_get_visible_child(st->stack);
+	for (guint i = 0; i < G_N_ELEMENTS(map); i++) {
+		if (!map[i].btn)
+			continue;
+		g_signal_handlers_block_matched(map[i].btn, G_SIGNAL_MATCH_DATA, 0, 0,
+						NULL, NULL, st);
+		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(map[i].btn),
+					     visible && map[i].page == visible);
+		g_signal_handlers_unblock_matched(map[i].btn, G_SIGNAL_MATCH_DATA, 0, 0,
+						  NULL, NULL, st);
+	}
 }
 
 void cps_gtk_update_capability_pages(AppState *st)
 {
 	uint32_t caps = 0;
 	int optional = 0;
+	int show_settings, show_bands, show_contacts, show_zones;
+	int show_rids, show_scan, show_rxg;
+	int show_digital, show_memory, show_radio;
 	GtkWidget *visible;
-	AdwViewStackPage *page;
 
 	if (st->session && st->session->backend) {
 		caps = st->session->backend->capabilities;
 		optional = st->session->backend->get_optional_json != NULL;
 	}
 
-	/* Channels is the always-on landing page. */
-	page_set_visible(st, st->channels_host, 1);
-	page_set_visible(st, st->settings_host, !!(caps & CPS_CAP_SETTINGS));
-	page_set_visible(st, st->bands_host, !!(caps & CPS_CAP_BAND_PLANS));
-	page_set_visible(st, st->contacts_host, !!(caps & CPS_CAP_CONTACTS));
-	page_set_visible(st, st->zones_host, !!(caps & CPS_CAP_ZONES));
-	page_set_visible(st, st->radio_ids_host, !!(caps & CPS_CAP_RADIO_IDS));
-	page_set_visible(st, st->scan_lists_host, !!(caps & CPS_CAP_SCAN_LISTS));
-	page_set_visible(st, st->rx_groups_host, !!(caps & CPS_CAP_RX_GROUPS));
-	page_set_visible(st, st->optional_host, optional);
+	show_settings = !!(caps & CPS_CAP_SETTINGS);
+	show_bands = !!(caps & CPS_CAP_BAND_PLANS);
+	show_contacts = !!(caps & CPS_CAP_CONTACTS);
+	show_zones = !!(caps & CPS_CAP_ZONES);
+	show_rids = !!(caps & CPS_CAP_RADIO_IDS);
+	show_scan = !!(caps & CPS_CAP_SCAN_LISTS);
+	show_rxg = !!(caps & CPS_CAP_RX_GROUPS);
+
+	nav_set_visible(st->nav_channels, 1);
+	nav_set_visible(st->nav_settings, show_settings);
+	nav_set_visible(st->nav_bands, show_bands);
+	nav_set_visible(st->nav_contacts, show_contacts);
+	nav_set_visible(st->nav_zones, show_zones);
+	nav_set_visible(st->nav_radio_ids, show_rids);
+	nav_set_visible(st->nav_scan, show_scan);
+	nav_set_visible(st->nav_rx_groups, show_rxg);
+	nav_set_visible(st->nav_optional, optional);
+
+	show_memory = show_settings || show_bands || show_zones || show_scan || 1;
+	show_digital = show_contacts || show_rxg;
+	show_radio = show_rids || optional;
+	nav_set_visible(st->nav_grp_memory, show_memory);
+	nav_set_visible(st->nav_grp_digital, show_digital);
+	nav_set_visible(st->nav_grp_radio, show_radio);
 
 	if (!st->stack || !st->channels_host)
 		return;
 	visible = adw_view_stack_get_visible_child(st->stack);
-	if (!visible)
-		return;
-	page = adw_view_stack_get_page(st->stack, visible);
-	if (page && !adw_view_stack_page_get_visible(page))
+	if (visible && !nav_page_allowed(st, visible, caps, optional))
 		adw_view_stack_set_visible_child(st->stack, st->channels_host);
+	nav_sync_active(st);
 }
 
 void cps_gtk_refresh_all(AppState *st)
@@ -695,13 +770,78 @@ static GtkWidget *header_button(const char *label, const char *action)
 	return btn;
 }
 
+static void on_nav_toggled(GtkToggleButton *btn, gpointer data)
+{
+	AppState *st = data;
+	GtkWidget *page;
+
+	if (!gtk_toggle_button_get_active(btn) || !st->stack)
+		return;
+	page = g_object_get_data(G_OBJECT(btn), "page-widget");
+	if (!page)
+		return;
+	adw_view_stack_set_visible_child(st->stack, page);
+	page_reload_on_show(st, page);
+	nav_sync_active(st);
+}
+
+static GtkWidget *nav_label(const char *text)
+{
+	GtkWidget *l = gtk_label_new(text);
+	gtk_widget_add_css_class(l, "cps-nav-label");
+	gtk_widget_set_halign(l, GTK_ALIGN_START);
+	gtk_label_set_xalign(GTK_LABEL(l), 0);
+	return l;
+}
+
+static GtkWidget *nav_item(AppState *st, GtkToggleButton *group, const char *label,
+			   GtkWidget *page_widget)
+{
+	GtkWidget *btn = gtk_toggle_button_new_with_label(label);
+	gtk_widget_add_css_class(btn, "cps-nav-item");
+	gtk_widget_add_css_class(btn, "flat");
+	gtk_button_set_has_frame(GTK_BUTTON(btn), FALSE);
+	gtk_widget_set_halign(btn, GTK_ALIGN_FILL);
+	g_object_set_data(G_OBJECT(btn), "page-widget", page_widget);
+	if (group)
+		gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(btn), group);
+	g_signal_connect(btn, "toggled", G_CALLBACK(on_nav_toggled), st);
+	return btn;
+}
+
+static void load_app_css(void)
+{
+	GtkCssProvider *prov = gtk_css_provider_new();
+	static const char *css =
+		".cps-nav { min-width: 200px; padding: 12px 8px; }"
+		".cps-brand-name { font-weight: 600; font-size: 1.05em; }"
+		".cps-brand-sub { opacity: 0.65; font-size: 0.8em; }"
+		".cps-nav-label {"
+		"  font-size: 0.68em; letter-spacing: 0.08em; opacity: 0.65;"
+		"  padding: 10px 10px 4px; margin-top: 6px;"
+		"}"
+		".cps-nav-item {"
+		"  padding: 8px 10px; border-radius: 0;"
+		"  border-left: 2px solid transparent;"
+		"}"
+		".cps-nav-item:checked {"
+		"  border-left-color: @accent_color;"
+		"  background-color: alpha(@accent_color, 0.12);"
+		"}";
+
+	gtk_css_provider_load_from_string(prov, css);
+	gtk_style_context_add_provider_for_display(
+		gdk_display_get_default(), GTK_STYLE_PROVIDER(prov),
+		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	g_object_unref(prov);
+}
+
 static void on_activate(GtkApplication *app, gpointer user_data)
 {
 	AppState *st = user_data;
 	AdwToolbarView *tv;
 	AdwHeaderBar *hb;
-	AdwViewSwitcher *switcher;
-	GtkWidget *box, *content;
+	GtkWidget *shell, *sidebar, *brand, *main_col, *content;
 	char detect_buf[256];
 	char detect_dev[128];
 	const struct cps_backend *auto_b;
@@ -717,6 +857,8 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	g_action_map_add_action_entries(G_ACTION_MAP(app), actions,
 					G_N_ELEMENTS(actions), st);
 
+	load_app_css();
+
 	st->win = ADW_APPLICATION_WINDOW(adw_application_window_new(app));
 	gtk_window_set_title(GTK_WINDOW(st->win), "Codeplug Studio");
 	gtk_window_set_default_size(GTK_WINDOW(st->win), 1280, 800);
@@ -730,8 +872,10 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	adw_header_bar_pack_start(hb, header_button("Save", "app.save"));
 	adw_header_bar_pack_end(hb, header_button("Write", "app.write"));
 	adw_header_bar_pack_end(hb, header_button("Read", "app.read"));
+	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
 
 	st->stack = ADW_VIEW_STACK(adw_view_stack_new());
+	adw_view_stack_set_enable_transitions(st->stack, FALSE);
 	cps_gtk_channels_build(st);
 	cps_gtk_settings_build(st);
 	cps_gtk_bands_build(st);
@@ -742,8 +886,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	cps_gtk_rx_groups_build(st);
 	cps_gtk_optional_build(st);
 	adw_view_stack_add_titled(st->stack, st->channels_host, "channels", "Channels");
-	/* nicFW/TYT use settings_host; AnyTone uses optional_host (schema). Only one
-	 * is visible per backend, so both can share the "Settings" label. */
+	/* nicFW/TYT use settings_host; AnyTone uses optional_host (schema). */
 	adw_view_stack_add_titled(st->stack, st->settings_host, "settings", "Settings");
 	adw_view_stack_add_titled(st->stack, st->bands_host, "bands", "Bands");
 	adw_view_stack_add_titled(st->stack, st->contacts_host, "contacts", "Contacts");
@@ -753,22 +896,77 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	adw_view_stack_add_titled(st->stack, st->rx_groups_host, "rx-groups", "RX groups");
 	adw_view_stack_add_titled(st->stack, st->optional_host, "optional", "Settings");
 
-	switcher = ADW_VIEW_SWITCHER(adw_view_switcher_new());
-	adw_view_switcher_set_stack(switcher, st->stack);
-	adw_view_switcher_set_policy(switcher, ADW_VIEW_SWITCHER_POLICY_WIDE);
-	gtk_widget_set_halign(GTK_WIDGET(switcher), GTK_ALIGN_CENTER);
-	gtk_widget_set_hexpand(GTK_WIDGET(switcher), TRUE);
-	gtk_widget_set_margin_top(GTK_WIDGET(switcher), 4);
-	gtk_widget_set_margin_bottom(GTK_WIDGET(switcher), 4);
+	/* Sidebar matches NicFW / AnyTone web apps: brand + grouped nav. */
+	sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	gtk_widget_add_css_class(sidebar, "cps-nav");
+	gtk_widget_add_css_class(sidebar, "sidebar");
+	st->nav_box = sidebar;
 
-	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
-	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(switcher));
+	brand = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	gtk_widget_set_margin_start(brand, 10);
+	gtk_widget_set_margin_end(brand, 10);
+	gtk_widget_set_margin_bottom(brand, 8);
+	{
+		GtkWidget *name = gtk_label_new("Codeplug Studio");
+		GtkWidget *sub = gtk_label_new("Multi-radio CPS");
+		gtk_widget_add_css_class(name, "cps-brand-name");
+		gtk_widget_add_css_class(sub, "cps-brand-sub");
+		gtk_widget_set_halign(name, GTK_ALIGN_START);
+		gtk_widget_set_halign(sub, GTK_ALIGN_START);
+		gtk_box_append(GTK_BOX(brand), name);
+		gtk_box_append(GTK_BOX(brand), sub);
+	}
+	gtk_box_append(GTK_BOX(sidebar), brand);
+
+	st->nav_grp_memory = nav_label("MEMORY");
+	gtk_box_append(GTK_BOX(sidebar), st->nav_grp_memory);
+	st->nav_channels = nav_item(st, NULL, "Channels", st->channels_host);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(st->nav_channels), TRUE);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_channels);
+	/* NicFW CPS order: Channels → Settings → Band plans (same Memory group). */
+	st->nav_settings =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Settings", st->settings_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_settings);
+	st->nav_bands =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Band plans", st->bands_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_bands);
+	st->nav_zones =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Zones", st->zones_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_zones);
+	st->nav_scan =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Scan Lists", st->scan_lists_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_scan);
+
+	st->nav_grp_digital = nav_label("DIGITAL");
+	gtk_box_append(GTK_BOX(sidebar), st->nav_grp_digital);
+	st->nav_contacts =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Contacts", st->contacts_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_contacts);
+	st->nav_rx_groups =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "RX Groups", st->rx_groups_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_rx_groups);
+
+	st->nav_grp_radio = nav_label("RADIO");
+	gtk_box_append(GTK_BOX(sidebar), st->nav_grp_radio);
+	st->nav_radio_ids =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Radio IDs", st->radio_ids_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_radio_ids);
+	st->nav_optional =
+		nav_item(st, GTK_TOGGLE_BUTTON(st->nav_channels), "Optional Settings",
+			 st->optional_host);
+	gtk_box_append(GTK_BOX(sidebar), st->nav_optional);
+
+	main_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(main_col, TRUE);
+	gtk_widget_set_vexpand(main_col, TRUE);
 
 	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_widget_set_margin_top(content, 8);
 	gtk_widget_set_margin_bottom(content, 12);
-	gtk_widget_set_margin_start(content, 8);
-	gtk_widget_set_margin_end(content, 8);
+	gtk_widget_set_margin_start(content, 12);
+	gtk_widget_set_margin_end(content, 12);
+	gtk_widget_set_hexpand(content, TRUE);
+	gtk_widget_set_vexpand(content, TRUE);
 
 	st->progress_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 	st->progress = GTK_PROGRESS_BAR(gtk_progress_bar_new());
@@ -777,18 +975,34 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	gtk_box_append(GTK_BOX(content), st->progress_box);
 
 	gtk_widget_set_vexpand(GTK_WIDGET(st->stack), TRUE);
+	gtk_widget_set_hexpand(GTK_WIDGET(st->stack), TRUE);
 	gtk_box_append(GTK_BOX(content), GTK_WIDGET(st->stack));
 
-	box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	gtk_widget_set_margin_top(box, 8);
-	st->status = GTK_LABEL(gtk_label_new(""));
-	gtk_label_set_xalign(st->status, 0);
-	gtk_label_set_ellipsize(st->status, PANGO_ELLIPSIZE_END);
-	gtk_widget_set_hexpand(GTK_WIDGET(st->status), TRUE);
-	gtk_box_append(GTK_BOX(box), GTK_WIDGET(st->status));
-	gtk_box_append(GTK_BOX(content), box);
+	{
+		GtkWidget *status_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+		gtk_widget_set_margin_top(status_row, 8);
+		st->status = GTK_LABEL(gtk_label_new(""));
+		gtk_label_set_xalign(st->status, 0);
+		gtk_label_set_ellipsize(st->status, PANGO_ELLIPSIZE_END);
+		gtk_widget_set_hexpand(GTK_WIDGET(st->status), TRUE);
+		gtk_box_append(GTK_BOX(status_row), GTK_WIDGET(st->status));
+		gtk_box_append(GTK_BOX(content), status_row);
+	}
+	gtk_box_append(GTK_BOX(main_col), content);
 
-	adw_toolbar_view_set_content(tv, content);
+	shell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+	{
+		GtkWidget *nav_scroll = gtk_scrolled_window_new();
+		gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nav_scroll),
+					       GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+		gtk_widget_set_size_request(nav_scroll, 220, -1);
+		gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(nav_scroll), sidebar);
+		gtk_box_append(GTK_BOX(shell), nav_scroll);
+	}
+	gtk_box_append(GTK_BOX(shell), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+	gtk_box_append(GTK_BOX(shell), main_col);
+
+	adw_toolbar_view_set_content(tv, shell);
 	adw_toast_overlay_set_child(st->toasts, GTK_WIDGET(tv));
 	adw_application_window_set_content(st->win, GTK_WIDGET(st->toasts));
 
@@ -800,7 +1014,6 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 		snprintf(detect_buf, sizeof(detect_buf), "No radio detected");
 	cps_gtk_set_status(st, "%s", detect_buf);
 
-	/* No session yet — only Channels until Open/Read. */
 	cps_gtk_update_capability_pages(st);
 	gtk_window_present(GTK_WINDOW(st->win));
 }

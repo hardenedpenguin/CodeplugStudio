@@ -27,4 +27,7 @@ int tyt_cp_put_radio_id(struct tyt_image *img, const struct cps_radio_id *in);
 int tyt_cp_get_settings(const struct tyt_image *img, struct cps_settings *out);
 int tyt_cp_put_settings(struct tyt_image *img, const struct cps_settings *in);
 
+/* Ensure boot VFO A/B indices fall within the boot zone's A/B lists. */
+void tyt_cp_clamp_boot_channels(struct tyt_image *img);
+
 #endif /* TYT_CODEPLUG_H */

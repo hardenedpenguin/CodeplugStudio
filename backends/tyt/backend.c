@@ -247,6 +247,7 @@ static int tyt_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 
 	if (!priv || !priv->dfu || !priv->image.have)
 		return -1;
+	tyt_cp_clamp_boot_channels(&priv->image);
 	return restore_segments(priv->dfu, &priv->image, cb, ud);
 }
 

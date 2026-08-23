@@ -78,6 +78,10 @@ struct at_zone {
     char name[AT_NAME_LEN];
     int nchannels;
     int channels[AT_ZONE_CHANS]; /* 0-based channel indices */
+    /* Selected channel for VFO A/B when this zone is active (0-based).
+     * -1 = unset (0xffff in image). */
+    int channel_a;
+    int channel_b;
 };
 
 struct at_scan_list {

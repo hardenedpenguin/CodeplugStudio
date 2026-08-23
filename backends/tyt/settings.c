@@ -126,6 +126,15 @@ int tyt_settings_from_image(const struct tyt_image *img, struct cps_settings *ou
 
 	out->mic_gain = tyt_get_bits(set[0xa0], 3, 3);
 	out->edit_radio_id = tyt_get_bits(set[0xa0], 6, 1) ? 0 : 1;
+
+	{
+		const uint8_t *boot = tyt_image_ptr(img, TYT_ADDR_BOOT, TYT_BOOT_SIZE);
+		if (boot) {
+			out->boot_zone = boot[0x03];
+			out->boot_channel_a = boot[0x04];
+			out->boot_channel_b = boot[0x06];
+		}
+	}
 	return 0;
 }
 
@@ -270,5 +279,17 @@ int tyt_settings_to_image(struct tyt_image *img, const struct cps_settings *in)
 	mic = in->mic_gain > 6 ? 6 : in->mic_gain;
 	tyt_set_bits(&set[0xa0], 3, 3, (uint8_t)mic);
 	tyt_set_bits(&set[0xa0], 6, 1, in->edit_radio_id ? 0 : 1);
+
+	{
+		uint8_t *boot = tyt_image_ptr_mut(img, TYT_ADDR_BOOT, TYT_BOOT_SIZE);
+		if (boot) {
+			if (in->boot_zone >= 1)
+				boot[0x03] = in->boot_zone;
+			if (in->boot_channel_a >= 1)
+				boot[0x04] = in->boot_channel_a;
+			if (in->boot_channel_b >= 1)
+				boot[0x06] = in->boot_channel_b;
+		}
+	}
 	return 0;
 }

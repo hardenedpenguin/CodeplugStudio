@@ -206,20 +206,30 @@ static void zone_collect(const struct tyt_image *img, int index, struct cps_zone
 		ext = tyt_image_ptr(img, TYT_ADDR_ZONEEXTS + (uint32_t)index * TYT_ZONEEXT_SIZE,
 				    TYT_ZONEEXT_SIZE);
 
-	/* UV380: prefer ZoneExt A/B; MD-380 / fallback: base 16 members. */
+	/*
+	 * UV380 layout (qdmr ZoneElement + ZoneExtElement):
+	 *   base @0x20: Channel A members 0..15
+	 *   ext  @0x00: Channel A members 16..63 (48 slots)
+	 *   ext  @0x60: Channel B members 0..63 (64 slots)
+	 * MD-380 / no ext: base 16 members only (treated as A).
+	 */
 	if (ext) {
+		for (int i = 0; i < 16 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
+			uint16_t m = tyt_u16_le(z + 0x20 + i * 2);
+			if (m)
+				out->channels[out->nchannels++] = (int)m;
+		}
 		for (int i = 0; i < 48 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
 			uint16_t m = tyt_u16_le(ext + i * 2);
 			if (m)
 				out->channels[out->nchannels++] = (int)m;
 		}
-		for (int i = 0; i < 48 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
+		for (int i = 0; i < 64 && out->nchannels_b < CPS_MAX_ZONE_CHANNELS; i++) {
 			uint16_t m = tyt_u16_le(ext + 0x60 + i * 2);
 			if (m)
-				out->channels[out->nchannels++] = (int)m;
+				out->channels_b[out->nchannels_b++] = (int)m;
 		}
-	}
-	if (out->nchannels == 0) {
+	} else {
 		for (int i = 0; i < 16 && out->nchannels < CPS_MAX_ZONE_CHANNELS; i++) {
 			uint16_t m = tyt_u16_le(z + 0x20 + i * 2);
 			if (m)
@@ -262,7 +272,7 @@ int tyt_cp_get_zone(const struct tyt_image *img, int number, struct cps_zone *ou
 int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
 {
 	uint8_t *z, *ext = NULL;
-	int i, na = 0, max_base = 16;
+	int i, na = 0, nb = 0;
 
 	if (!img || !in || in->number < 1 || in->number > TYT_NUM_ZONES)
 		return -1;
@@ -282,34 +292,61 @@ int tyt_cp_put_zone(struct tyt_image *img, const struct cps_zone *in)
 	}
 	memset(z, 0, TYT_ZONE_SIZE);
 	tyt_write_name(z, 16, in->name);
+
+	/* Channel A: first 16 in base zone; remainder in ZoneExt A. */
 	na = 0;
-	if (ext) {
-		for (i = 0; i < in->nchannels && na < 48; i++) {
-			if (in->channels[i] < 1)
-				continue;
-			tyt_put_u16_le(ext + na * 2, (uint16_t)in->channels[i]);
-			if (na < 16)
-				tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
-			na++;
-		}
-		{
-			int nb = 0;
-			for (; i < in->nchannels && nb < 48; i++) {
-				if (in->channels[i] < 1)
-					continue;
-				tyt_put_u16_le(ext + 0x60 + nb * 2, (uint16_t)in->channels[i]);
-				nb++;
-			}
-		}
-	} else {
-		for (i = 0; i < in->nchannels && na < max_base; i++) {
-			if (in->channels[i] < 1)
-				continue;
+	for (i = 0; i < in->nchannels && na < 64; i++) {
+		if (in->channels[i] < 1)
+			continue;
+		if (na < 16)
 			tyt_put_u16_le(z + 0x20 + na * 2, (uint16_t)in->channels[i]);
-			na++;
+		else if (ext)
+			tyt_put_u16_le(ext + (na - 16) * 2, (uint16_t)in->channels[i]);
+		else
+			break;
+		na++;
+	}
+
+	/* Channel B: ZoneExt B only (UV380). */
+	if (ext) {
+		nb = 0;
+		for (i = 0; i < in->nchannels_b && nb < 64; i++) {
+			if (in->channels_b[i] < 1)
+				continue;
+			tyt_put_u16_le(ext + 0x60 + nb * 2, (uint16_t)in->channels_b[i]);
+			nb++;
 		}
 	}
+	tyt_cp_clamp_boot_channels(img);
 	return 0;
+}
+
+void tyt_cp_clamp_boot_channels(struct tyt_image *img)
+{
+	uint8_t *boot;
+	struct cps_zone z;
+	unsigned zone, ca, cb;
+
+	if (!img || !img->have)
+		return;
+	boot = tyt_image_ptr_mut(img, TYT_ADDR_BOOT, TYT_BOOT_SIZE);
+	if (!boot)
+		return;
+	zone = boot[0x03];
+	ca = boot[0x04];
+	cb = boot[0x06];
+	if (zone < 1 || zone > TYT_NUM_ZONES)
+		return;
+	if (tyt_cp_get_zone(img, (int)zone, &z) != 0)
+		return;
+	if (z.nchannels < 1)
+		boot[0x04] = 1;
+	else if (ca < 1 || ca > (unsigned)z.nchannels)
+		boot[0x04] = 1;
+	if (z.nchannels_b < 1)
+		boot[0x06] = 1;
+	else if (cb < 1 || cb > (unsigned)z.nchannels_b)
+		boot[0x06] = 1;
 }
 
 static int scan_valid(const uint8_t *raw)

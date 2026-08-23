@@ -8,10 +8,10 @@ Living notes for agents and humans. **Update this file when milestones land.**
 |------|-------------|
 | Repo | `/home/repos/CodeplugStudio` (open this as the Cursor workspace) |
 | Binary | `codeplug-studio` (local `make`) |
-| Version | `0.0.1` (`common/include/cps_version.h`) |
+| Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Capability-gated GTK tabs (nicFW vs AnyTone) |
+| Last milestone | Sidebar nav (NicFW/AnyTone layout) + TYT zone A/B + boot clamp |
 
 ## Done
 
@@ -42,12 +42,17 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **TYT MD-380/390 map** — single-segment layout, 1000 ch/contacts, `.rdt` 262709
 - [x] **TYT full general settings** — complete `0xB0` block on Settings tab
 
+- [x] **GTK sidebar shell** — left nav groups (Memory / Digital / Radio) matching NicFW & AnyTone web apps; header = Open/Save/Read/Write only
+- [x] **TYT zone A/B banks** — separate Channel A/B membership; correct base+ZoneExt layout
+- [x] **TYT boot channel clamp** — fix out-of-range boot VFO A/B index → “Unprogrammed”
+
 ## Next (in order)
 
-1. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
-2. [ ] BTECH DMR-6x2 / Baofeng DM-32UV
-3. [ ] TYT menu / button / boot-zone settings blocks
-4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+1. [ ] Master-detail editors (list + inline form) for channels/zones like AnyTone `.editor`
+2. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
+3. [ ] BTECH DMR-6x2 / Baofeng DM-32UV
+4. [ ] TYT menu / button settings blocks
+5. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
 
 ## Radio roadmap notes
 

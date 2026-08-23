@@ -17,6 +17,7 @@ struct AppState {
 	GtkLabel *status;
 	GtkProgressBar *progress;
 	GtkWidget *progress_box;
+	GtkWidget *nav_box; /* sidebar groups + items */
 	GtkWidget *channels_host;
 	GtkWidget *settings_host;
 	GtkWidget *bands_host;
@@ -26,6 +27,20 @@ struct AppState {
 	GtkWidget *scan_lists_host;
 	GtkWidget *rx_groups_host;
 	GtkWidget *optional_host;
+
+	/* Sidebar buttons (for capability gating / active state). */
+	GtkWidget *nav_channels;
+	GtkWidget *nav_settings;
+	GtkWidget *nav_bands;
+	GtkWidget *nav_contacts;
+	GtkWidget *nav_zones;
+	GtkWidget *nav_radio_ids;
+	GtkWidget *nav_scan;
+	GtkWidget *nav_rx_groups;
+	GtkWidget *nav_optional;
+	GtkWidget *nav_grp_memory;
+	GtkWidget *nav_grp_digital;
+	GtkWidget *nav_grp_radio;
 
 	struct cps_session *session;
 	char *path;

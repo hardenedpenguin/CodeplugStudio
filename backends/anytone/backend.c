@@ -816,6 +816,8 @@ static void at_zone_to_cps(const struct at_zone *z, struct cps_zone *out)
 	out->nchannels = n;
 	for (int j = 0; j < n; j++)
 		out->channels[j] = z->channels[j] + 1; /* 0-based → 1-based */
+	out->channel_a = z->channel_a >= 0 ? z->channel_a + 1 : 0;
+	out->channel_b = z->channel_b >= 0 ? z->channel_b + 1 : 0;
 }
 
 static int at_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
@@ -893,6 +895,8 @@ static int at_put_zone(struct cps_session *s, const struct cps_zone *in)
 		z = &cp.zones[cp.nzones++];
 		memset(z, 0, sizeof(*z));
 		z->index = in->number - 1;
+		z->channel_a = -1;
+		z->channel_b = -1;
 	}
 	at_copy_name(z->name, sizeof(z->name), in->name);
 	n = in->nchannels;
@@ -910,6 +914,8 @@ static int at_put_zone(struct cps_session *s, const struct cps_zone *in)
 			continue;
 		z->channels[z->nchannels++] = ch - 1; /* 1-based → 0-based */
 	}
+	z->channel_a = in->channel_a >= 1 ? in->channel_a - 1 : -1;
+	z->channel_b = in->channel_b >= 1 ? in->channel_b - 1 : -1;
 	if (at_codeplug_to_image(&cp, &priv->image) != 0) {
 		at_codeplug_free(&cp);
 		return -1;

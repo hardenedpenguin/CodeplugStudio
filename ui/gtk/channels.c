@@ -472,6 +472,25 @@ static void remap_channel_slot_refs(AppState *st, int a, int b)
 					changed = 1;
 				}
 			}
+			for (int j = 0; j < zones[i].nchannels_b; j++) {
+				int v = remap_int(zones[i].channels_b[j], a, b);
+				if (v != zones[i].channels_b[j]) {
+					zones[i].channels_b[j] = v;
+					changed = 1;
+				}
+			}
+			{
+				int v = remap_int(zones[i].channel_a, a, b);
+				if (v != zones[i].channel_a) {
+					zones[i].channel_a = v;
+					changed = 1;
+				}
+				v = remap_int(zones[i].channel_b, a, b);
+				if (v != zones[i].channel_b) {
+					zones[i].channel_b = v;
+					changed = 1;
+				}
+			}
 			if (changed)
 				(void)be->put_zone(st->session, &zones[i]);
 		}

@@ -134,6 +134,10 @@ struct cps_settings {
 	uint8_t public_zone;
 	uint8_t edit_radio_id;
 	uint32_t extra_dmr_id[3];
+	/* TYT boot selection @ 0x02f000 (1-based). 0 = unset/leave. */
+	uint8_t boot_zone; /* zone number */
+	uint8_t boot_channel_a; /* index within zone Channel A list */
+	uint8_t boot_channel_b; /* index within zone Channel B list */
 };
 
 struct cps_band_plan {
@@ -167,8 +171,16 @@ struct cps_zone {
 	int number; /* 1-based */
 	char name[32];
 	int nchannels;
-	/* 1-based channel numbers (membership); valid for get/put and list. */
+	/* 1-based channel numbers (membership); valid for get/put and list.
+	 * For dual-list radios (TYT zone-ext), this is the A bank. */
 	int channels[CPS_MAX_ZONE_CHANNELS];
+	/* TYT B bank (1-based). Unused backends leave nchannels_b at 0. */
+	int nchannels_b;
+	int channels_b[CPS_MAX_ZONE_CHANNELS];
+	/* Selected/home channel for VFO A and B (1-based). 0 = unset.
+	 * AnyTone: zone_a_channel / zone_b_channel tables. */
+	int channel_a;
+	int channel_b;
 };
 
 #define CPS_MAX_SCAN_MEMBERS 50

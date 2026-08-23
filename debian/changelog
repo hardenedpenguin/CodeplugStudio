@@ -1,3 +1,15 @@
+codeplug-studio (0.0.2-1) unstable; urgency=medium
+
+  * GTK sidebar navigation (Memory / Digital / Radio) replacing top tabs
+  * Fix nicFW Settings and Band plans showing the wrong page after Read
+  * AnyTone zone VFO A/B selected channel read/write
+  * TYT UV380 zone Channel A/B banks with correct base + ZoneExt layout
+  * TYT boot zone and channel A/B on Settings tab; clamp on write to avoid
+    "Unprogrammed" at power-on
+  * Zone and channel editors updated for dual-bank zones and slot remapping
+
+ -- Jory A. Pratt (W5GLE) <geekypenguin@gmail.com>  Sun, 23 Aug 2026 11:58:00 -0500
+
 codeplug-studio (0.0.1-1) unstable; urgency=medium
 
   * Initial Debian package release

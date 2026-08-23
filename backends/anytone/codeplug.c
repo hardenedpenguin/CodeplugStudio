@@ -31,6 +31,10 @@
 #define OFF_ZONE_BMP      0x024c1300u
 #define OFF_ZONE_NAMES    0x02540000u
 #define OFF_ZONE_CHANS    0x01000000u
+/* Per-zone selected channel for VFO A / VFO B (u16 LE each, 0xffff = unset). */
+#define OFF_ZONE_A_CH     0x02500100u
+#define OFF_ZONE_B_CH     0x02500300u
+#define ZONE_AB_CH_BYTES  (AT_MAX_ZONES * 2u)
 #define ZONE_NAME_STRIDE  0x20u
 #define ZONE_CHAN_STRIDE  0x200u
 #define ZONE_BMP_SIZE     0x20u
@@ -290,42 +294,59 @@ int at_codeplug_from_image(struct at_codeplug *cp, const struct at_image *img)
 
     /* Zones — D878UV2 often marks every zone bit used even when slots are
      * empty/0xff, so only keep zones with a real name and/or channel members. */
-    for (unsigned i = 0; i < AT_MAX_ZONES; i++) {
-        const uint8_t *name =
-            at_image_find(img, OFF_ZONE_NAMES + i * ZONE_NAME_STRIDE, 16);
-        const uint8_t *chans =
-            at_image_find(img, OFF_ZONE_CHANS + i * ZONE_CHAN_STRIDE, ZONE_CHAN_STRIDE);
-        if (!chans)
-            continue;
+    {
+        const uint8_t *za = at_image_find(img, OFF_ZONE_A_CH, ZONE_AB_CH_BYTES);
+        const uint8_t *zb = at_image_find(img, OFF_ZONE_B_CH, ZONE_AB_CH_BYTES);
 
-        char zname[AT_NAME_LEN];
-        zname[0] = '\0';
-        if (name)
-            at_read_ascii(name, 16, zname, sizeof(zname));
+        for (unsigned i = 0; i < AT_MAX_ZONES; i++) {
+            const uint8_t *name =
+                at_image_find(img, OFF_ZONE_NAMES + i * ZONE_NAME_STRIDE, 16);
+            const uint8_t *chans =
+                at_image_find(img, OFF_ZONE_CHANS + i * ZONE_CHAN_STRIDE, ZONE_CHAN_STRIDE);
+            if (!chans)
+                continue;
 
-        int members[AT_ZONE_CHANS];
-        int nmembers = 0;
-        for (unsigned j = 0; j < AT_ZONE_CHANS; j++) {
-            uint16_t ci = at_get_u16_le(chans + j * 2);
-            if (ci == 0xffff)
-                break;
-            members[nmembers++] = (int)ci;
+            char zname[AT_NAME_LEN];
+            zname[0] = '\0';
+            if (name)
+                at_read_ascii(name, 16, zname, sizeof(zname));
+
+            int members[AT_ZONE_CHANS];
+            int nmembers = 0;
+            for (unsigned j = 0; j < AT_ZONE_CHANS; j++) {
+                uint16_t ci = at_get_u16_le(chans + j * 2);
+                if (ci == 0xffff)
+                    break;
+                members[nmembers++] = (int)ci;
+            }
+
+            if (nmembers == 0 && zname[0] == '\0')
+                continue;
+
+            struct at_zone *nz = realloc(cp->zones, (cp->nzones + 1) * sizeof(*nz));
+            if (!nz)
+                return -1;
+            cp->zones = nz;
+            struct at_zone *z = &cp->zones[cp->nzones];
+            memset(z, 0, sizeof(*z));
+            z->index = (int)i;
+            z->channel_a = -1;
+            z->channel_b = -1;
+            memcpy(z->name, zname, sizeof(z->name));
+            z->nchannels = nmembers;
+            memcpy(z->channels, members, (size_t)nmembers * sizeof(int));
+            if (za) {
+                uint16_t v = at_get_u16_le(za + i * 2);
+                if (v != 0xffff)
+                    z->channel_a = (int)v;
+            }
+            if (zb) {
+                uint16_t v = at_get_u16_le(zb + i * 2);
+                if (v != 0xffff)
+                    z->channel_b = (int)v;
+            }
+            cp->nzones++;
         }
-
-        if (nmembers == 0 && zname[0] == '\0')
-            continue;
-
-        struct at_zone *nz = realloc(cp->zones, (cp->nzones + 1) * sizeof(*nz));
-        if (!nz)
-            return -1;
-        cp->zones = nz;
-        struct at_zone *z = &cp->zones[cp->nzones];
-        memset(z, 0, sizeof(*z));
-        z->index = (int)i;
-        memcpy(z->name, zname, sizeof(z->name));
-        z->nchannels = nmembers;
-        memcpy(z->channels, members, (size_t)nmembers * sizeof(int));
-        cp->nzones++;
     }
 
     /* Scan lists */
@@ -489,7 +510,14 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
 
     uint8_t *z_bmp = at_image_find_mut(img, OFF_ZONE_BMP, ZONE_BMP_SIZE);
     if (z_bmp) {
+        uint8_t *za = at_image_find_mut(img, OFF_ZONE_A_CH, ZONE_AB_CH_BYTES);
+        uint8_t *zb = at_image_find_mut(img, OFF_ZONE_B_CH, ZONE_AB_CH_BYTES);
+
         memset(z_bmp, 0, ZONE_BMP_SIZE);
+        if (za)
+            memset(za, 0xff, ZONE_AB_CH_BYTES);
+        if (zb)
+            memset(zb, 0xff, ZONE_AB_CH_BYTES);
         for (int i = 0; i < cp->nzones; i++) {
             const struct at_zone *z = &cp->zones[i];
             if (z->index < 0 || z->index >= AT_MAX_ZONES)
@@ -505,6 +533,10 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
             memset(chans, 0xff, ZONE_CHAN_STRIDE);
             for (int j = 0; j < z->nchannels && j < AT_ZONE_CHANS; j++)
                 at_put_u16_le(chans + j * 2, (uint16_t)z->channels[j]);
+            if (za && z->channel_a >= 0)
+                at_put_u16_le(za + (unsigned)z->index * 2, (uint16_t)z->channel_a);
+            if (zb && z->channel_b >= 0)
+                at_put_u16_le(zb + (unsigned)z->index * 2, (uint16_t)z->channel_b);
         }
     }
 
@@ -633,6 +665,10 @@ char *at_codeplug_to_json(const struct at_codeplug *cp)
         for (int j = 0; j < cp->zones[i].nchannels; j++)
             cJSON_AddItemToArray(m, cJSON_CreateNumber(cp->zones[i].channels[j]));
         cJSON_AddItemToObject(o, "channels", m);
+        if (cp->zones[i].channel_a >= 0)
+            cJSON_AddNumberToObject(o, "channel_a", cp->zones[i].channel_a);
+        if (cp->zones[i].channel_b >= 0)
+            cJSON_AddNumberToObject(o, "channel_b", cp->zones[i].channel_b);
         cJSON_AddItemToArray(arr, o);
     }
     cJSON_AddItemToObject(root, "zones", arr);
@@ -816,6 +852,8 @@ int at_codeplug_from_json(struct at_codeplug *cp, const char *json)
             cp->zones = nz;
             struct at_zone *z = &cp->zones[cp->nzones++];
             memset(z, 0, sizeof(*z));
+            z->channel_a = -1;
+            z->channel_b = -1;
             double v;
             if (jnum(it, "index", &v) == 0)
                 z->index = (int)v;
@@ -828,6 +866,10 @@ int at_codeplug_from_json(struct at_codeplug *cp, const char *json)
                         z->channels[z->nchannels++] = (int)mi->valuedouble;
                 }
             }
+            if (jnum(it, "channel_a", &v) == 0)
+                z->channel_a = (int)v;
+            if (jnum(it, "channel_b", &v) == 0)
+                z->channel_b = (int)v;
         }
     }
 

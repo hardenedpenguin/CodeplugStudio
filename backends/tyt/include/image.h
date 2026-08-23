@@ -32,6 +32,9 @@
 #define TYT_RXG_MEMBERS    32
 #define TYT_ADDR_SETTINGS  0x002040u
 #define TYT_SETTINGS_SIZE  0xb0u
+/* Power-on zone + within-zone channel indices for VFO A/B. */
+#define TYT_ADDR_BOOT      0x02f000u
+#define TYT_BOOT_SIZE      0x10u
 
 /* UV380-class dual-band banks (seg1) */
 #define TYT_UV_ADDR_CHANNELS  0x110000u

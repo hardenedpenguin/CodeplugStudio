@@ -62,6 +62,9 @@ typedef struct {
 	AdwSwitchRow *public_zone;
 	AdwSwitchRow *edit_radio_id;
 	AdwEntryRow *extra_dmr_id[3];
+	AdwSpinRow *boot_zone;
+	AdwSpinRow *boot_channel_a;
+	AdwSpinRow *boot_channel_b;
 } SettingsForm;
 
 static const guint STEP_HZ[] = { 1250, 2500, 5000, 6250, 12500, 25000, 50000 };
@@ -337,6 +340,12 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 			s.extra_dmr_id[i] = parse_u32(
 				gtk_editable_get_text(GTK_EDITABLE(form->extra_dmr_id[i])));
 	}
+	if (form->boot_zone)
+		s.boot_zone = (uint8_t)adw_spin_row_get_value(form->boot_zone);
+	if (form->boot_channel_a)
+		s.boot_channel_a = (uint8_t)adw_spin_row_get_value(form->boot_channel_a);
+	if (form->boot_channel_b)
+		s.boot_channel_b = (uint8_t)adw_spin_row_get_value(form->boot_channel_b);
 
 	if (st->session->backend->put_settings(st->session, &s) != 0) {
 		cps_gtk_toast(st, "Failed to apply settings");
@@ -402,6 +411,13 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 		CLAMP(s->tx_mode, 0, 3));
 	form->channel_mode = switch_row(g, "Channel mode menu", s->channel_mode);
 	form->public_zone = switch_row(g, "Public zone", s->public_zone);
+	form->boot_zone = spin_row(g, "Boot zone #", s->boot_zone ? s->boot_zone : 1, 1, 250);
+	form->boot_channel_a =
+		spin_row(g, "Boot channel A (index in zone A list)",
+			 s->boot_channel_a ? s->boot_channel_a : 1, 1, 64);
+	form->boot_channel_b =
+		spin_row(g, "Boot channel B (index in zone B list)",
+			 s->boot_channel_b ? s->boot_channel_b : 1, 1, 64);
 
 	g = group_new(page, "Timers (ms)", "Hang / preamble / scan times");
 	form->tx_preamble_ms = spin_row(g, "TX preamble (ms)", s->tx_preamble_ms, 0, 8640);
@@ -549,7 +565,6 @@ void cps_gtk_settings_reload(AppState *st)
 		form->key_lock = switch_row(g, "Key lock", s.key_lock);
 	}
 
-	/* GtkButton stays compatible with Ubuntu 24.04 libadwaita 1.5 (no AdwButtonRow). */
 	apply = gtk_button_new_with_label("Apply settings");
 	gtk_widget_add_css_class(apply, "suggested-action");
 	gtk_widget_set_halign(apply, GTK_ALIGN_START);
@@ -561,7 +576,14 @@ void cps_gtk_settings_reload(AppState *st)
 	g_object_set_data_full(G_OBJECT(st->settings_host), "settings-form", form, g_free);
 	gtk_box_append(GTK_BOX(outer), page);
 	gtk_box_append(GTK_BOX(outer), apply);
-	gtk_box_append(GTK_BOX(st->settings_host), outer);
+
+	{
+		GtkWidget *scroll = gtk_scrolled_window_new();
+		gtk_widget_set_vexpand(scroll, TRUE);
+		gtk_widget_set_hexpand(scroll, TRUE);
+		gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), outer);
+		gtk_box_append(GTK_BOX(st->settings_host), scroll);
+	}
 }
 
 void cps_gtk_settings_build(AppState *st)
