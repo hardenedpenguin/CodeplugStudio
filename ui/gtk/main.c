@@ -875,7 +875,6 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
 
 	st->stack = ADW_VIEW_STACK(adw_view_stack_new());
-	adw_view_stack_set_enable_transitions(st->stack, FALSE);
 	cps_gtk_channels_build(st);
 	cps_gtk_settings_build(st);
 	cps_gtk_bands_build(st);
