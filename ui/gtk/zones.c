@@ -13,22 +13,29 @@ typedef struct {
 typedef struct {
 	AppState *st;
 	struct cps_zone zone;
-	GtkWindow *dialog;
+	GtkWidget *detail; /* form root (hidden when empty) */
+	GtkWidget *empty; /* placeholder when nothing selected */
+	GtkLabel *heading;
 	GtkEntry *name;
 	GtkListBox *available;
 	GtkListBox *members; /* A bank / single membership list */
 	GtkListBox *members_b; /* TYT B bank; NULL if unused */
 	GtkDropDown *sel_a; /* AnyTone selected VFO A channel */
 	GtkDropDown *sel_b;
+	GtkWidget *apply;
 	int *sel_nums; /* dropdown index → 1-based channel (0 = none) */
 	int n_sel;
 	int dual_ab; /* TYT A/B membership lists */
 	int selected_ab; /* AnyTone home channel pickers */
+	int loaded; /* detail has a zone */
 	ZoneChanInfo *chans;
 	int nchans;
 } ZoneEdit;
 
 static void rebuild_sel_dropdowns(ZoneEdit *ctx);
+static void zone_detail_clear(ZoneEdit *ctx);
+static void zone_detail_load(ZoneEdit *ctx, const struct cps_zone *z);
+static void select_zone_number(GtkListBox *list, int number);
 
 static void clear_list_box(GtkListBox *box)
 {
@@ -175,8 +182,6 @@ static void rebuild_sel_dropdowns(ZoneEdit *ctx)
 	gtk_drop_down_set_model(ctx->sel_b, G_LIST_MODEL(model_b));
 	gtk_drop_down_set_selected(ctx->sel_b, (guint)sel_b);
 
-	/* Keep sticky defaults until the user has a chance to pick; then follow
-	 * the dropdown so removing a member clears an orphaned selection. */
 	ctx->zone.channel_a = ctx->sel_nums[sel_a];
 	ctx->zone.channel_b = ctx->sel_nums[sel_b];
 }
@@ -186,7 +191,7 @@ static void on_zone_add_to(ZoneEdit *ctx, GtkListBox *dest)
 	GtkListBoxRow *row = gtk_list_box_get_selected_row(ctx->available);
 	int num;
 
-	if (!row || !dest)
+	if (!row || !dest || !ctx->loaded)
 		return;
 	num = row_ch_number(row);
 	if (member_contains(ctx, num))
@@ -215,6 +220,8 @@ static void on_zone_remove(GtkButton *btn, gpointer data)
 	GtkListBoxRow *row;
 	(void)btn;
 
+	if (!ctx->loaded)
+		return;
 	row = gtk_list_box_get_selected_row(ctx->members);
 	if (row) {
 		gtk_list_box_remove(ctx->members, GTK_WIDGET(row));
@@ -237,7 +244,7 @@ static void on_zone_member_move(ZoneEdit *ctx, GtkListBox *box, int delta)
 	int n = 0, idx = -1, sel_num = 0;
 	GtkWidget *child;
 
-	if (!box)
+	if (!box || !ctx->loaded)
 		return;
 	row = gtk_list_box_get_selected_row(box);
 	if (!row)
@@ -305,30 +312,42 @@ static void collect_members(ZoneEdit *ctx, struct cps_zone *z)
 	}
 }
 
-static void on_zone_save(GtkButton *btn, gpointer data)
+static void on_zone_apply(GtkButton *btn, gpointer data)
 {
 	ZoneEdit *ctx = data;
-	struct cps_zone z = ctx->zone;
+	AppState *st;
+	struct cps_zone z;
+	int keep;
 	(void)btn;
 
+	if (!ctx->loaded || !ctx->st->session || !ctx->st->session->backend ||
+	    !ctx->st->session->backend->put_zone)
+		return;
+
+	st = ctx->st;
+	z = ctx->zone;
 	snprintf(z.name, sizeof(z.name), "%s",
 		 gtk_editable_get_text(GTK_EDITABLE(ctx->name)));
 	collect_members(ctx, &z);
 
-	if (!ctx->st->session->backend->put_zone ||
-	    ctx->st->session->backend->put_zone(ctx->st->session, &z) != 0) {
-		cps_gtk_toast(ctx->st, "Failed to save zone");
+	if (st->session->backend->put_zone(st->session, &z) != 0) {
+		cps_gtk_toast(st, "Failed to save zone");
 		return;
 	}
-	cps_gtk_set_dirty(ctx->st, 1);
-	gtk_window_destroy(ctx->dialog);
-	cps_gtk_zones_reload(ctx->st);
+	keep = z.number;
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_zones_reload(st);
+	{
+		GtkListBox *list = g_object_get_data(G_OBJECT(st->zones_host), "zone-list");
+		if (list)
+			select_zone_number(list, keep);
+	}
+	cps_gtk_set_status(st, "Saved zone %03d", keep);
 }
 
-static void free_zone_edit(gpointer data, GObject *obj)
+static void free_zone_edit(gpointer data)
 {
 	ZoneEdit *ctx = data;
-	(void)obj;
 	g_free(ctx->chans);
 	g_free(ctx->sel_nums);
 	g_free(ctx);
@@ -345,7 +364,7 @@ static GtkWidget *make_member_column(ZoneEdit *ctx, const char *title, GtkListBo
 	gtk_box_append(GTK_BOX(col), gtk_label_new(title));
 	scroll = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroll, TRUE);
-	gtk_widget_set_size_request(scroll, 200, 280);
+	gtk_widget_set_size_request(scroll, 160, 160);
 	box = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(box), "boxed-list");
 	gtk_list_box_set_selection_mode(box, GTK_SELECTION_SINGLE);
@@ -365,26 +384,20 @@ static GtkWidget *make_member_column(ZoneEdit *ctx, const char *title, GtkListBo
 	return col;
 }
 
-static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
+static void load_channel_catalog(ZoneEdit *ctx)
 {
-	ZoneEdit *ctx = g_malloc0(sizeof(*ctx));
-	GtkWidget *dialog, *box, *grid, *actions, *cancel, *save;
-	GtkWidget *lists, *avail_box, *mid, *add_btn, *rem_btn;
-	GtkWidget *avail_scroll;
 	struct cps_channel *chs;
-	char title[48];
 	int nch, cap = 4096;
-	int row = 0;
 
-	ctx->st = st;
-	ctx->zone = *z;
-	ctx->dual_ab = cps_gtk_is_tyt(st);
-	ctx->selected_ab = cps_gtk_is_anytone(st);
+	g_free(ctx->chans);
+	ctx->chans = NULL;
+	ctx->nchans = 0;
+	if (!ctx->st->session || !ctx->st->session->backend ||
+	    !ctx->st->session->backend->list_channels)
+		return;
 
 	chs = g_new0(struct cps_channel, (gsize)cap);
-	nch = 0;
-	if (st->session->backend->list_channels)
-		nch = st->session->backend->list_channels(st->session, chs, (size_t)cap);
+	nch = ctx->st->session->backend->list_channels(ctx->st->session, chs, (size_t)cap);
 	if (nch < 0)
 		nch = 0;
 	ctx->nchans = nch;
@@ -394,22 +407,31 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 		snprintf(ctx->chans[i].name, sizeof(ctx->chans[i].name), "%s", chs[i].name);
 	}
 	g_free(chs);
+}
 
-	snprintf(title, sizeof(title), "%s zone %d", is_new ? "Add" : "Edit", z->number);
-	dialog = gtk_window_new();
-	ctx->dialog = GTK_WINDOW(dialog);
-	gtk_window_set_title(GTK_WINDOW(dialog), title);
-	gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(st->win));
-	gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-	gtk_window_set_default_size(GTK_WINDOW(dialog), ctx->dual_ab ? 780 : 640, 520);
-	g_object_weak_ref(G_OBJECT(dialog), free_zone_edit, ctx);
+static ZoneEdit *build_zone_editor(AppState *st)
+{
+	ZoneEdit *ctx = g_malloc0(sizeof(*ctx));
+	GtkWidget *box, *grid, *lists, *avail_box, *mid, *add_btn, *rem_btn;
+	GtkWidget *avail_scroll, *detail_scroll;
+	int row = 0;
 
-	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-	gtk_widget_set_margin_top(box, 16);
-	gtk_widget_set_margin_bottom(box, 16);
-	gtk_widget_set_margin_start(box, 16);
-	gtk_widget_set_margin_end(box, 16);
-	gtk_window_set_child(GTK_WINDOW(dialog), box);
+	ctx->st = st;
+	ctx->dual_ab = cps_gtk_is_tyt(st);
+	ctx->selected_ab = cps_gtk_is_anytone(st);
+	load_channel_catalog(ctx);
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	gtk_widget_set_margin_start(box, 8);
+	gtk_widget_set_margin_end(box, 4);
+	gtk_widget_set_hexpand(box, TRUE);
+	gtk_widget_set_vexpand(box, TRUE);
+	ctx->detail = box;
+
+	ctx->heading = GTK_LABEL(gtk_label_new(""));
+	gtk_widget_set_halign(GTK_WIDGET(ctx->heading), GTK_ALIGN_START);
+	gtk_widget_add_css_class(GTK_WIDGET(ctx->heading), "title-4");
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(ctx->heading));
 
 	grid = gtk_grid_new();
 	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -421,8 +443,8 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 		gtk_widget_set_halign(l, GTK_ALIGN_END);
 		gtk_grid_attach(GTK_GRID(grid), l, 0, row, 1, 1);
 		ctx->name = GTK_ENTRY(gtk_entry_new());
-		gtk_editable_set_text(GTK_EDITABLE(ctx->name), z->name);
 		gtk_entry_set_max_length(ctx->name, 16);
+		gtk_widget_set_hexpand(GTK_WIDGET(ctx->name), TRUE);
 		gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->name), 1, row, 1, 1);
 		row++;
 	}
@@ -446,6 +468,7 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 
 	lists = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_vexpand(lists, TRUE);
+	gtk_widget_set_hexpand(lists, TRUE);
 	gtk_box_append(GTK_BOX(box), lists);
 
 	avail_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -454,7 +477,7 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 	gtk_box_append(GTK_BOX(avail_box), gtk_label_new("Available"));
 	avail_scroll = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(avail_scroll, TRUE);
-	gtk_widget_set_size_request(avail_scroll, 200, 280);
+	gtk_widget_set_size_request(avail_scroll, 160, 160);
 	ctx->available = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(ctx->available), "boxed-list");
 	gtk_list_box_set_selection_mode(ctx->available, GTK_SELECTION_SINGLE);
@@ -490,6 +513,65 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 		gtk_box_append(GTK_BOX(lists),
 			       make_member_column(ctx, "Channel B", &ctx->members_b));
 
+	ctx->apply = gtk_button_new_with_label("Apply");
+	gtk_widget_add_css_class(ctx->apply, "suggested-action");
+	gtk_widget_set_halign(ctx->apply, GTK_ALIGN_START);
+	g_signal_connect(ctx->apply, "clicked", G_CALLBACK(on_zone_apply), ctx);
+	gtk_box_append(GTK_BOX(box), ctx->apply);
+
+	detail_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_hexpand(detail_scroll, TRUE);
+	gtk_widget_set_vexpand(detail_scroll, TRUE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(detail_scroll), box);
+	/* Store scroll as the paned child; ctx->detail stays the form box. */
+	g_object_set_data(G_OBJECT(ctx->detail), "detail-scroll", detail_scroll);
+
+	ctx->empty = gtk_label_new("Select a zone to edit.");
+	gtk_widget_set_hexpand(ctx->empty, TRUE);
+	gtk_widget_set_vexpand(ctx->empty, TRUE);
+	gtk_label_set_justify(GTK_LABEL(ctx->empty), GTK_JUSTIFY_CENTER);
+	gtk_widget_set_halign(ctx->empty, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign(ctx->empty, GTK_ALIGN_CENTER);
+
+	zone_detail_clear(ctx);
+	return ctx;
+}
+
+static void zone_detail_clear(ZoneEdit *ctx)
+{
+	char title[48];
+
+	ctx->loaded = 0;
+	memset(&ctx->zone, 0, sizeof(ctx->zone));
+	snprintf(title, sizeof(title), "Zone");
+	gtk_label_set_text(ctx->heading, title);
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), "");
+	clear_list_box(ctx->members);
+	if (ctx->members_b)
+		clear_list_box(ctx->members_b);
+	clear_list_box(ctx->available);
+	gtk_widget_set_sensitive(ctx->detail, FALSE);
+	gtk_widget_set_visible(ctx->empty, TRUE);
+	{
+		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
+		if (scroll)
+			gtk_widget_set_visible(scroll, FALSE);
+	}
+}
+
+static void zone_detail_load(ZoneEdit *ctx, const struct cps_zone *z)
+{
+	char title[64];
+
+	ctx->zone = *z;
+	ctx->loaded = 1;
+	snprintf(title, sizeof(title), "Zone %03d", z->number);
+	gtk_label_set_text(ctx->heading, title);
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), z->name);
+
+	clear_list_box(ctx->members);
+	if (ctx->members_b)
+		clear_list_box(ctx->members_b);
 	for (int i = 0; i < z->nchannels && i < CPS_MAX_ZONE_CHANNELS; i++) {
 		int num = z->channels[i];
 		if (num >= 1)
@@ -504,32 +586,31 @@ static void open_zone_dialog(AppState *st, const struct cps_zone *z, int is_new)
 	}
 	rebuild_available(ctx);
 
-	actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	cancel = gtk_button_new_with_label("Cancel");
-	save = gtk_button_new_with_label("Save");
-	gtk_widget_set_halign(actions, GTK_ALIGN_END);
-	gtk_widget_add_css_class(save, "suggested-action");
-	g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy),
-				 dialog);
-	g_signal_connect(save, "clicked", G_CALLBACK(on_zone_save), ctx);
-	gtk_box_append(GTK_BOX(actions), cancel);
-	gtk_box_append(GTK_BOX(actions), save);
-	gtk_box_append(GTK_BOX(box), actions);
-	gtk_window_present(GTK_WINDOW(dialog));
+	gtk_widget_set_sensitive(ctx->detail, TRUE);
+	gtk_widget_set_visible(ctx->empty, FALSE);
+	{
+		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
+		if (scroll)
+			gtk_widget_set_visible(scroll, TRUE);
+	}
 }
 
-static void on_zone_row(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+static void on_zone_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
+	ZoneEdit *ctx = data;
 	struct cps_zone *z;
 	(void)box;
-	if (!row)
+
+	if (!row) {
+		zone_detail_clear(ctx);
 		return;
+	}
 	z = g_object_get_data(G_OBJECT(row), "zone");
 	if (z)
-		open_zone_dialog(data, z, 0);
+		zone_detail_load(ctx, z);
+	else
+		zone_detail_clear(ctx);
 }
-
-static void on_add_zone(GtkButton *btn, gpointer data);
 
 static int swap_zone_slots(AppState *st, int na, int nb)
 {
@@ -630,6 +711,7 @@ static void on_zone_move_down(GtkButton *btn, gpointer data)
 static void on_add_zone(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
+	ZoneEdit *ctx;
 	struct cps_zone *list;
 	struct cps_zone z;
 	int n, num = 1;
@@ -660,21 +742,35 @@ static void on_add_zone(GtkButton *btn, gpointer data)
 	memset(&z, 0, sizeof(z));
 	z.number = num;
 	snprintf(z.name, sizeof(z.name), "Zone %d", num);
-	open_zone_dialog(st, &z, 1);
+
+	ctx = g_object_get_data(G_OBJECT(st->zones_host), "zone-edit");
+	if (ctx) {
+		GtkListBox *lbox = g_object_get_data(G_OBJECT(st->zones_host), "zone-list");
+		if (lbox)
+			gtk_list_box_unselect_all(lbox);
+		zone_detail_load(ctx, &z);
+	}
 }
 
 void cps_gtk_zones_reload(AppState *st)
 {
-	GtkWidget *child, *scroller, *list, *toolbar, *add;
+	GtkWidget *child, *scroller, *list, *toolbar, *add, *paned, *right;
+	ZoneEdit *ctx;
 	struct cps_zone *zones;
-	int n, cap = 256;
+	int n, cap = 256, keep = 0;
+
+	ctx = g_object_get_data(G_OBJECT(st->zones_host), "zone-edit");
+	if (ctx && ctx->loaded)
+		keep = ctx->zone.number;
 
 	while ((child = gtk_widget_get_first_child(st->zones_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->zones_host), child);
+	g_object_set_data(G_OBJECT(st->zones_host), "zone-edit", NULL);
+	g_object_set_data(G_OBJECT(st->zones_host), "zone-list", NULL);
 
 	if (!st->session || !st->session->backend || !st->session->backend->list_zones) {
 		gtk_box_append(GTK_BOX(st->zones_host),
-			       gtk_label_new("Zones are available for AnyTone codeplugs."));
+			       gtk_label_new("Zones require a codeplug with zone support."));
 		return;
 	}
 
@@ -710,15 +806,37 @@ void cps_gtk_zones_reload(AppState *st)
 	}
 	gtk_box_append(GTK_BOX(st->zones_host), toolbar);
 
+	paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_hexpand(paned, TRUE);
+	gtk_widget_set_vexpand(paned, TRUE);
+	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
+	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	gtk_box_append(GTK_BOX(st->zones_host), paned);
+
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_widget_set_size_request(scroller, 280, -1);
 	list = gtk_list_box_new();
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
-	if (st->session->backend->put_zone)
-		g_signal_connect(list, "row-activated", G_CALLBACK(on_zone_row), st);
 	g_object_set_data(G_OBJECT(st->zones_host), "zone-list", list);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
+
+	ctx = build_zone_editor(st);
+	g_object_set_data_full(G_OBJECT(st->zones_host), "zone-edit", ctx, free_zone_edit);
+	right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(right, TRUE);
+	gtk_widget_set_vexpand(right, TRUE);
+	gtk_box_append(GTK_BOX(right), ctx->empty);
+	gtk_box_append(GTK_BOX(right),
+		       g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll"));
+	gtk_paned_set_end_child(GTK_PANED(paned), right);
+
+	if (st->session->backend->put_zone)
+		g_signal_connect(list, "row-selected", G_CALLBACK(on_zone_selected), ctx);
 
 	{
 		static const CpsGtkCol cols[] = {
@@ -753,9 +871,27 @@ void cps_gtk_zones_reload(AppState *st)
 		}
 	}
 	g_free(zones);
-	if (n == 0)
-		gtk_box_append(GTK_BOX(st->zones_host), gtk_label_new("No zones programmed."));
-	gtk_box_append(GTK_BOX(st->zones_host), scroller);
+
+	if (n == 0) {
+		GtkWidget *hint = gtk_label_new("No zones programmed — click Add zone.");
+		gtk_widget_set_margin_bottom(hint, 8);
+		gtk_box_append(GTK_BOX(toolbar), hint);
+	}
+
+	if (keep > 0)
+		select_zone_number(GTK_LIST_BOX(list), keep);
+	else {
+		GtkWidget *child;
+		for (child = gtk_widget_get_first_child(list); child;
+		     child = gtk_widget_get_next_sibling(child)) {
+			if (GTK_IS_LIST_BOX_ROW(child) &&
+			    g_object_get_data(G_OBJECT(child), "zone")) {
+				gtk_list_box_select_row(GTK_LIST_BOX(list),
+							GTK_LIST_BOX_ROW(child));
+				break;
+			}
+		}
+	}
 }
 
 void cps_gtk_zones_build(AppState *st)
