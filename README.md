@@ -1,5 +1,11 @@
 # Codeplug Studio
 
+[![CI](https://github.com/hardenedpenguin/CodeplugStudio/actions/workflows/ci.yml/badge.svg)](https://github.com/hardenedpenguin/CodeplugStudio/actions/workflows/ci.yml)
+![GitHub total downloads](https://img.shields.io/github/downloads/hardenedpenguin/CodeplugStudio/total?style=flat-square)
+![Release](https://img.shields.io/github/v/release/hardenedpenguin/CodeplugStudio?style=flat-square)
+[![APT repository](https://img.shields.io/badge/apt-hardenedpenguin.github.io-blue?logo=github)](https://hardenedpenguin.github.io/hardenedpenguin-apt/)
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)
+
 Linux **Codeplug Studio** — one native GTK application for programming multiple
 ham radio families, starting with:
 
@@ -66,6 +72,33 @@ third_party/      Vendored dependencies
 
 See [docs/architecture.md](docs/architecture.md) for design layers.
 See [docs/STATUS.md](docs/STATUS.md) for **what’s done and what’s next** (keep that file updated).
+
+## Install
+
+### Debian (.deb) — latest release
+
+From [Releases](https://github.com/hardenedpenguin/CodeplugStudio/releases):
+
+```bash
+wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/codeplug-studio_0.0.2-1_amd64.deb
+sudo apt install ./codeplug-studio_0.0.2-1_amd64.deb
+```
+
+Transitional metapackages (depend on `codeplug-studio`; same release):
+
+- [anytone_0.0.2-1_all.deb](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/anytone_0.0.2-1_all.deb)
+- [nicfw_0.0.2-1_all.deb](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/nicfw_0.0.2-1_all.deb)
+
+Verify checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/SHA256SUMS).
+
+### Hardened Penguin APT
+
+```bash
+curl -fsSLO https://hardenedpenguin.github.io/hardenedpenguin-apt/pool/main/h/hardenedpenguin-archive-keyring/hardenedpenguin-archive-keyring_1.2_all.deb
+sudo apt install ./hardenedpenguin-archive-keyring_1.2_all.deb
+sudo apt update
+sudo apt install codeplug-studio
+```
 
 ## Build
 
