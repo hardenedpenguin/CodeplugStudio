@@ -3,6 +3,20 @@
 Linux **Codeplug Studio** — one native GTK application for programming multiple
 ham radio families, starting with:
 
+**GitHub topics:** [`ham-radio`](https://github.com/topics/ham-radio) ·
+[`amateur-radio`](https://github.com/topics/amateur-radio) ·
+[`codeplug`](https://github.com/topics/codeplug) ·
+[`dmr`](https://github.com/topics/dmr) ·
+[`radio-programming`](https://github.com/topics/radio-programming) ·
+[`gtk4`](https://github.com/topics/gtk4) ·
+[`libadwaita`](https://github.com/topics/libadwaita) ·
+[`linux`](https://github.com/topics/linux) ·
+[`anytone`](https://github.com/topics/anytone) ·
+[`tyt`](https://github.com/topics/tyt) ·
+[`retevis`](https://github.com/topics/retevis) ·
+[`nicfw`](https://github.com/topics/nicfw) ·
+[`cps`](https://github.com/topics/cps)
+
 | Backend | Radios | Backup format |
 |---------|--------|----------------|
 | **anytone** | Anytone D878UV / D878UV II / D578UV | `.atcp` |
