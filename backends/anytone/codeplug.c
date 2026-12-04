@@ -567,10 +567,7 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
         uint8_t *zb = at_image_find_mut(img, OFF_ZONE_B_CH, ZONE_AB_CH_BYTES);
 
         memset(z_bmp, 0, ZONE_BMP_SIZE);
-        if (za)
-            memset(za, 0xff, ZONE_AB_CH_BYTES);
-        if (zb)
-            memset(zb, 0xff, ZONE_AB_CH_BYTES);
+        /* Preserve selection entries for inactive zones. */
         for (int i = 0; i < cp->nzones; i++) {
             const struct at_zone *z = &cp->zones[i];
             if (z->index < 0 || z->index >= AT_MAX_ZONES)
@@ -586,10 +583,16 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
             memset(chans, 0xff, ZONE_CHAN_STRIDE);
             for (int j = 0; j < z->nchannels && j < AT_ZONE_CHANS; j++)
                 at_put_u16_le(chans + j * 2, (uint16_t)z->channels[j]);
-            if (za && z->channel_a >= 0)
-                at_put_u16_le(za + (unsigned)z->index * 2, (uint16_t)z->channel_a);
-            if (zb && z->channel_b >= 0)
-                at_put_u16_le(zb + (unsigned)z->index * 2, (uint16_t)z->channel_b);
+            if (za)
+                at_put_u16_le(
+                    za + (unsigned)z->index * 2,
+                    z->channel_a >= 0
+                        ? (uint16_t)z->channel_a : UINT16_MAX);
+            if (zb)
+                at_put_u16_le(
+                    zb + (unsigned)z->index * 2,
+                    z->channel_b >= 0
+                        ? (uint16_t)z->channel_b : UINT16_MAX);
         }
     }
 
