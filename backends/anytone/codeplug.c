@@ -489,7 +489,10 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
         uint8_t original_bitmap[CH_BMP_SIZE];
 
         memcpy(original_bitmap, ch_bmp, CH_BMP_SIZE);
-        memset(ch_bmp, 0, CH_BMP_SIZE);
+        /* Clear valid channel bits, preserving bitmap padding. */
+        for (unsigned i = 0; i < AT_MAX_CHANNELS; i++)
+            at_bitmap_set(ch_bmp, i, 0);
+
 
         for (int i = 0; i < cp->nchannels; i++) {
             const struct at_channel *ch = &cp->channels[i];
@@ -519,7 +522,10 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
 
     uint8_t *ct_bmp = at_image_find_mut(img, OFF_CONTACT_BMP, CONTACT_BMP_SIZE);
     if (ct_bmp) {
-        memset(ct_bmp, 0xff, CONTACT_BMP_SIZE); /* inverted: all disabled */
+        /* Clear valid contact bits, preserving bitmap padding. */
+        for (unsigned i = 0; i < AT_MAX_CONTACTS; i++)
+            at_inv_bitmap_set(ct_bmp, i, 0);
+
         for (int i = 0; i < cp->ncontacts; i++) {
             const struct at_contact *c = &cp->contacts[i];
             if (c->index < 0 || c->index >= AT_MAX_CONTACTS)
