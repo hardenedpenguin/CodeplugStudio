@@ -454,19 +454,66 @@ int at_channel_to_image(struct at_image *img, const struct at_channel *ch)
     return 0;
 }
 
+/*
+ * Compare decoded channel fields explicitly.
+ * Structure padding and unmodeled image bytes are not compared.
+ */
+static int channel_fields_equal(const struct at_channel *a,
+                                const struct at_channel *b)
+{
+    return a->index == b->index
+        && strcmp(a->name, b->name) == 0
+        && a->rx_hz == b->rx_hz
+        && a->tx_hz == b->tx_hz
+        && a->mode == b->mode
+        && a->power == b->power
+        && a->bandwidth_wide == b->bandwidth_wide
+        && a->color_code == b->color_code
+        && a->timeslot == b->timeslot
+        && a->contact_index == b->contact_index
+        && a->radio_id_index == b->radio_id_index
+        && a->scan_list_index == b->scan_list_index
+        && a->rx_group_index == b->rx_group_index
+        && a->rx_only == b->rx_only
+        && a->admit == b->admit
+        && a->rx_ctcss == b->rx_ctcss
+        && a->tx_ctcss == b->tx_ctcss
+        && a->rx_dcs == b->rx_dcs
+        && a->tx_dcs == b->tx_dcs;
+}
+
 int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
 {
     uint8_t *ch_bmp = at_image_find_mut(img, OFF_CH_BMP, CH_BMP_SIZE);
     if (ch_bmp) {
+        uint8_t original_bitmap[CH_BMP_SIZE];
+
+        memcpy(original_bitmap, ch_bmp, CH_BMP_SIZE);
         memset(ch_bmp, 0, CH_BMP_SIZE);
+
         for (int i = 0; i < cp->nchannels; i++) {
             const struct at_channel *ch = &cp->channels[i];
             if (ch->index < 0 || ch->index >= AT_MAX_CHANNELS)
                 continue;
             at_bitmap_set(ch_bmp, (unsigned)ch->index, 1);
             uint8_t *raw = at_image_find_mut(img, channel_addr((unsigned)ch->index), CH_SIZE);
-            if (raw)
+            if (raw) {
+                /*
+                 * Preserve the complete original record when
+                 * none of its decoded fields has changed.
+                 */
+                if (at_bitmap_get(original_bitmap,
+                                  (unsigned)ch->index)) {
+                    struct at_channel existing;
+
+                    decode_channel(&existing, raw, ch->index);
+
+                    if (channel_fields_equal(&existing, ch))
+                        continue;
+                }
+
                 encode_channel(raw, ch);
+            }
         }
     }
 
