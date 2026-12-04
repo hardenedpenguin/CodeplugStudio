@@ -598,7 +598,14 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
 
     uint8_t *s_bmp = at_image_find_mut(img, OFF_SCAN_BMP, SCAN_BMP_SIZE);
     if (s_bmp) {
-        memset(s_bmp, 0, SCAN_BMP_SIZE);
+        uint8_t original_bitmap[SCAN_BMP_SIZE];
+
+        memcpy(original_bitmap, s_bmp, SCAN_BMP_SIZE);
+
+        /* Clear valid scan-list bits without altering padding. */
+        for (unsigned i = 0; i < AT_MAX_SCANLISTS; i++)
+            at_bitmap_set(s_bmp, i, 0);
+
         for (int i = 0; i < cp->nscan_lists; i++) {
             const struct at_scan_list *s = &cp->scan_lists[i];
             if (s->index < 0 || s->index >= AT_MAX_SCANLISTS)
@@ -607,9 +614,20 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
             uint8_t *raw = at_image_find_mut(img, scan_addr((unsigned)s->index), SCAN_SIZE);
             if (!raw)
                 continue;
-            memset(raw, 0xff, SCAN_SIZE);
-            raw[0] = 0;
+            /*
+             * Initialize newly allocated records only.
+             * Preserve unmodeled settings in existing scan lists.
+             */
+            if (!at_bitmap_get(original_bitmap,
+                               (unsigned)s->index)) {
+                memset(raw, 0xff, SCAN_SIZE);
+                raw[0] = 0;
+            }
+
             at_write_ascii(raw + 0x0f, 16, s->name);
+
+            /* Reset only the channel membership field. */
+            memset(raw + 0x20, 0xff, AT_SCAN_MEMBERS * 2);
             for (int j = 0; j < s->nmembers && j < AT_SCAN_MEMBERS; j++)
                 at_put_u16_le(raw + 0x20 + j * 2, (uint16_t)s->members[j]);
         }
