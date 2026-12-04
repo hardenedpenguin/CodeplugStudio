@@ -454,25 +454,78 @@ int at_channel_to_image(struct at_image *img, const struct at_channel *ch)
     return 0;
 }
 
+/*
+ * Compare decoded channel fields explicitly.
+ * Structure padding and unmodeled image bytes are not compared.
+ */
+static int channel_fields_equal(const struct at_channel *a,
+                                const struct at_channel *b)
+{
+    return a->index == b->index
+        && strcmp(a->name, b->name) == 0
+        && a->rx_hz == b->rx_hz
+        && a->tx_hz == b->tx_hz
+        && a->mode == b->mode
+        && a->power == b->power
+        && a->bandwidth_wide == b->bandwidth_wide
+        && a->color_code == b->color_code
+        && a->timeslot == b->timeslot
+        && a->contact_index == b->contact_index
+        && a->radio_id_index == b->radio_id_index
+        && a->scan_list_index == b->scan_list_index
+        && a->rx_group_index == b->rx_group_index
+        && a->rx_only == b->rx_only
+        && a->admit == b->admit
+        && a->rx_ctcss == b->rx_ctcss
+        && a->tx_ctcss == b->tx_ctcss
+        && a->rx_dcs == b->rx_dcs
+        && a->tx_dcs == b->tx_dcs;
+}
+
 int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
 {
     uint8_t *ch_bmp = at_image_find_mut(img, OFF_CH_BMP, CH_BMP_SIZE);
     if (ch_bmp) {
-        memset(ch_bmp, 0, CH_BMP_SIZE);
+        uint8_t original_bitmap[CH_BMP_SIZE];
+
+        memcpy(original_bitmap, ch_bmp, CH_BMP_SIZE);
+        /* Clear valid channel bits, preserving bitmap padding. */
+        for (unsigned i = 0; i < AT_MAX_CHANNELS; i++)
+            at_bitmap_set(ch_bmp, i, 0);
+
+
         for (int i = 0; i < cp->nchannels; i++) {
             const struct at_channel *ch = &cp->channels[i];
             if (ch->index < 0 || ch->index >= AT_MAX_CHANNELS)
                 continue;
             at_bitmap_set(ch_bmp, (unsigned)ch->index, 1);
             uint8_t *raw = at_image_find_mut(img, channel_addr((unsigned)ch->index), CH_SIZE);
-            if (raw)
+            if (raw) {
+                /*
+                 * Preserve the complete original record when
+                 * none of its decoded fields has changed.
+                 */
+                if (at_bitmap_get(original_bitmap,
+                                  (unsigned)ch->index)) {
+                    struct at_channel existing;
+
+                    decode_channel(&existing, raw, ch->index);
+
+                    if (channel_fields_equal(&existing, ch))
+                        continue;
+                }
+
                 encode_channel(raw, ch);
+            }
         }
     }
 
     uint8_t *ct_bmp = at_image_find_mut(img, OFF_CONTACT_BMP, CONTACT_BMP_SIZE);
     if (ct_bmp) {
-        memset(ct_bmp, 0xff, CONTACT_BMP_SIZE); /* inverted: all disabled */
+        /* Clear valid contact bits, preserving bitmap padding. */
+        for (unsigned i = 0; i < AT_MAX_CONTACTS; i++)
+            at_inv_bitmap_set(ct_bmp, i, 0);
+
         for (int i = 0; i < cp->ncontacts; i++) {
             const struct at_contact *c = &cp->contacts[i];
             if (c->index < 0 || c->index >= AT_MAX_CONTACTS)
@@ -514,10 +567,7 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
         uint8_t *zb = at_image_find_mut(img, OFF_ZONE_B_CH, ZONE_AB_CH_BYTES);
 
         memset(z_bmp, 0, ZONE_BMP_SIZE);
-        if (za)
-            memset(za, 0xff, ZONE_AB_CH_BYTES);
-        if (zb)
-            memset(zb, 0xff, ZONE_AB_CH_BYTES);
+        /* Preserve selection entries for inactive zones. */
         for (int i = 0; i < cp->nzones; i++) {
             const struct at_zone *z = &cp->zones[i];
             if (z->index < 0 || z->index >= AT_MAX_ZONES)
@@ -533,16 +583,29 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
             memset(chans, 0xff, ZONE_CHAN_STRIDE);
             for (int j = 0; j < z->nchannels && j < AT_ZONE_CHANS; j++)
                 at_put_u16_le(chans + j * 2, (uint16_t)z->channels[j]);
-            if (za && z->channel_a >= 0)
-                at_put_u16_le(za + (unsigned)z->index * 2, (uint16_t)z->channel_a);
-            if (zb && z->channel_b >= 0)
-                at_put_u16_le(zb + (unsigned)z->index * 2, (uint16_t)z->channel_b);
+            if (za)
+                at_put_u16_le(
+                    za + (unsigned)z->index * 2,
+                    z->channel_a >= 0
+                        ? (uint16_t)z->channel_a : UINT16_MAX);
+            if (zb)
+                at_put_u16_le(
+                    zb + (unsigned)z->index * 2,
+                    z->channel_b >= 0
+                        ? (uint16_t)z->channel_b : UINT16_MAX);
         }
     }
 
     uint8_t *s_bmp = at_image_find_mut(img, OFF_SCAN_BMP, SCAN_BMP_SIZE);
     if (s_bmp) {
-        memset(s_bmp, 0, SCAN_BMP_SIZE);
+        uint8_t original_bitmap[SCAN_BMP_SIZE];
+
+        memcpy(original_bitmap, s_bmp, SCAN_BMP_SIZE);
+
+        /* Clear valid scan-list bits without altering padding. */
+        for (unsigned i = 0; i < AT_MAX_SCANLISTS; i++)
+            at_bitmap_set(s_bmp, i, 0);
+
         for (int i = 0; i < cp->nscan_lists; i++) {
             const struct at_scan_list *s = &cp->scan_lists[i];
             if (s->index < 0 || s->index >= AT_MAX_SCANLISTS)
@@ -551,9 +614,20 @@ int at_codeplug_to_image(const struct at_codeplug *cp, struct at_image *img)
             uint8_t *raw = at_image_find_mut(img, scan_addr((unsigned)s->index), SCAN_SIZE);
             if (!raw)
                 continue;
-            memset(raw, 0xff, SCAN_SIZE);
-            raw[0] = 0;
+            /*
+             * Initialize newly allocated records only.
+             * Preserve unmodeled settings in existing scan lists.
+             */
+            if (!at_bitmap_get(original_bitmap,
+                               (unsigned)s->index)) {
+                memset(raw, 0xff, SCAN_SIZE);
+                raw[0] = 0;
+            }
+
             at_write_ascii(raw + 0x0f, 16, s->name);
+
+            /* Reset only the channel membership field. */
+            memset(raw + 0x20, 0xff, AT_SCAN_MEMBERS * 2);
             for (int j = 0; j < s->nmembers && j < AT_SCAN_MEMBERS; j++)
                 at_put_u16_le(raw + 0x20 + j * 2, (uint16_t)s->members[j]);
         }
