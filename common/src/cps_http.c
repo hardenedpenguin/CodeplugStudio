@@ -122,9 +122,12 @@ static int fetch_spawn(const char *url, const char *tmp_path)
 	if (pid < 0)
 		return -1;
 	if (pid == 0) {
-		execlp("curl", "curl", "-fsSL", "--connect-timeout", "30",
+		execlp("curl", "curl", "-fsSL", "-A",
+		       "codeplug-studio/" CPS_VERSION, "--connect-timeout", "30",
 		       "--max-time", "600", "-o", tmp_path, url, (char *)NULL);
-		execlp("wget", "wget", "-q", "-O", tmp_path, url, (char *)NULL);
+		execlp("wget", "wget", "-q",
+		       "--user-agent=codeplug-studio/" CPS_VERSION, "-O", tmp_path, url,
+		       (char *)NULL);
 		_exit(127);
 	}
 	if (waitpid(pid, &status, 0) < 0)

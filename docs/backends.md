@@ -78,10 +78,12 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - `copy-channels` / `copy-zones` / `copy-scan-lists` / `copy-rx-groups`: overwrite
   destination lists from a source dump (same family / backend).
 - `restore --verify` / GTK Write → “Write + verify”: re-read and compare dump images.
-- `import-repeaters -o DUMP (--lat/--lon | --grid) [--radius-km N] [--bands …] [--mode fm|dmr|all]`:
-  Hearham.com repeater list (XDG-cached) filtered by distance/band/mode → new
-  channel slots (skips duplicate RX/TX). GTK Channels → “Import repeaters…”.
-  Attribution: repeater data from Hearham.com.
+- `import-repeaters -o DUMP (--city/--state | --grid | --lat/--lon) [--radius-mi N]
+  [--radius-km N] [--bands …] [--mode fm|dmr|all]`: Hearham.com repeater list
+  (XDG-cached) filtered by distance/band/mode → new channel slots (skips
+  duplicate RX/TX). City/state is geocoded via OpenStreetMap Nominatim; radius
+  defaults to 30 mi. GTK Channels → “Import repeaters…”. Attribution: repeater
+  data from Hearham.com.
 
 ### OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701
 

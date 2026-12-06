@@ -13,6 +13,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -207,6 +208,147 @@ int cps_rpt_grid_to_latlon(const char *grid, double *lat_out, double *lon_out)
 	*lon_out = lon + lon_width / 2.0;
 	*lat_out = lat + lat_width / 2.0;
 	return 0;
+}
+
+static size_t url_encode_append(char *dst, size_t dst_sz, size_t off, const char *s)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	size_t i;
+
+	if (!dst || !s)
+		return off;
+	for (i = 0; s[i]; i++) {
+		unsigned char c = (unsigned char)s[i];
+		if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+		    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+		    c == '~') {
+			if (off + 1 >= dst_sz)
+				return dst_sz;
+			dst[off++] = (char)c;
+		} else if (c == ' ') {
+			if (off + 3 >= dst_sz)
+				return dst_sz;
+			dst[off++] = '%';
+			dst[off++] = '2';
+			dst[off++] = '0';
+		} else {
+			if (off + 3 >= dst_sz)
+				return dst_sz;
+			dst[off++] = '%';
+			dst[off++] = hex[c >> 4];
+			dst[off++] = hex[c & 0xf];
+		}
+	}
+	if (off < dst_sz)
+		dst[off] = '\0';
+	return off;
+}
+
+int cps_rpt_geocode_city_state(const char *city, const char *state, double *lat_out,
+			       double *lon_out)
+{
+	char query[192];
+	char url[512];
+	char path[256];
+	char *json = NULL;
+	long sz = 0;
+	FILE *f = NULL;
+	cJSON *root = NULL;
+	cJSON *item;
+	const cJSON *lat_j, *lon_j;
+	size_t qlen = 0;
+	int fd = -1;
+	int rc = -1;
+	const char *c = city ? city : "";
+	const char *st = state ? state : "";
+
+	if (!lat_out || !lon_out)
+		return -1;
+	while (*c && isspace((unsigned char)*c))
+		c++;
+	while (*st && isspace((unsigned char)*st))
+		st++;
+	if (!*c)
+		return -1;
+
+	snprintf(query, sizeof(query), "%s", c);
+	qlen = strlen(query);
+	if (*st) {
+		if (qlen + 2 < sizeof(query)) {
+			query[qlen++] = ',';
+			query[qlen++] = ' ';
+			query[qlen] = '\0';
+		}
+		strncat(query, st, sizeof(query) - strlen(query) - 1);
+	}
+	/* Prefer US results for typical amateur city, ST use. */
+	if (strlen(query) + 5 < sizeof(query))
+		strncat(query, ", USA", sizeof(query) - strlen(query) - 1);
+
+	{
+		size_t off = 0;
+		const char *prefix =
+			"https://nominatim.openstreetmap.org/search?format=json&limit=1&q=";
+		off = (size_t)snprintf(url, sizeof(url), "%s", prefix);
+		if (off >= sizeof(url))
+			return -1;
+		off = url_encode_append(url, sizeof(url), off, query);
+		if (off >= sizeof(url))
+			return -1;
+	}
+
+	snprintf(path, sizeof(path), "/tmp/cps-geocode-XXXXXX");
+	fd = mkstemp(path);
+	if (fd < 0)
+		return -1;
+	close(fd);
+
+	if (cps_http_download(url, path, NULL, NULL) != 0) {
+		unlink(path);
+		return -1;
+	}
+
+	f = fopen(path, "rb");
+	if (!f)
+		goto out;
+	if (fseek(f, 0, SEEK_END) != 0)
+		goto out;
+	sz = ftell(f);
+	if (sz < 2 || sz > 1 << 20)
+		goto out;
+	if (fseek(f, 0, SEEK_SET) != 0)
+		goto out;
+	json = malloc((size_t)sz + 1);
+	if (!json)
+		goto out;
+	if (fread(json, 1, (size_t)sz, f) != (size_t)sz)
+		goto out;
+	json[sz] = '\0';
+	fclose(f);
+	f = NULL;
+
+	root = cJSON_Parse(json);
+	if (!root || !cJSON_IsArray(root) || cJSON_GetArraySize(root) < 1)
+		goto out;
+	item = cJSON_GetArrayItem(root, 0);
+	lat_j = cJSON_GetObjectItemCaseSensitive(item, "lat");
+	lon_j = cJSON_GetObjectItemCaseSensitive(item, "lon");
+	if (!cJSON_IsString(lat_j) || !cJSON_IsString(lon_j) || !lat_j->valuestring ||
+	    !lon_j->valuestring)
+		goto out;
+	*lat_out = strtod(lat_j->valuestring, NULL);
+	*lon_out = strtod(lon_j->valuestring, NULL);
+	if (*lat_out < -90.0 || *lat_out > 90.0 || *lon_out < -180.0 || *lon_out > 180.0)
+		goto out;
+	rc = 0;
+
+out:
+	if (f)
+		fclose(f);
+	free(json);
+	cJSON_Delete(root);
+	unlink(path);
+	return rc;
 }
 
 static void classify_mode(const char *mode, uint8_t *is_fm, uint8_t *is_dmr)

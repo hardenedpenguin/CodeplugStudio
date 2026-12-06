@@ -13,6 +13,8 @@ extern "C" {
 
 #define CPS_HEARHAM_URL "https://hearham.com/api/repeaters/v1"
 #define CPS_RPT_CACHE_MAX_AGE_SEC (7L * 24L * 3600L)
+#define CPS_RPT_MI_TO_KM 1.609344
+#define CPS_RPT_KM_TO_MI (1.0 / CPS_RPT_MI_TO_KM)
 
 /* Band bit flags for filters. */
 #define CPS_RPT_BAND_2M (1u << 0)
@@ -74,6 +76,13 @@ int cps_rpt_ensure(char *path_out, size_t path_out_sz, int force, long max_age_s
 
 /* Maidenhead 4/6/8-char locator → lat/lon (center of square). Returns 0 on ok. */
 int cps_rpt_grid_to_latlon(const char *grid, double *lat_out, double *lon_out);
+
+/*
+ * Geocode city (+ optional state) via OpenStreetMap Nominatim → lat/lon.
+ * Returns 0 on success, -1 on failure / no results.
+ */
+int cps_rpt_geocode_city_state(const char *city, const char *state, double *lat_out,
+			       double *lon_out);
 
 double cps_rpt_haversine_km(double lat1, double lon1, double lat2, double lon2);
 

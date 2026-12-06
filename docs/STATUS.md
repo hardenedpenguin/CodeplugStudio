@@ -101,7 +101,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Talkgroup import** — BrandMeister JSON + CSV → group contacts; CLI `import-tg`; GTK Contacts “Import talkgroups”
 - [x] **copy-contacts** — copy contacts between same-family dumps (`copy-contacts -i SRC -o DST`)
 - [x] **Radioddity GD-77 callsign DB** — HID banks 3/4, `ID-V001` header, max 10920 entries
-- [x] **Nearby repeater import** — Hearham.com directory; lat/lon or Maidenhead grid + radius/band/mode filters; GTK Channels “Import repeaters…” + CLI `import-repeaters`
+- [x] **Nearby repeater import** — Hearham.com directory; city/state (Nominatim), Maidenhead grid, or lat/lon + miles radius/band/mode filters; GTK Channels “Import repeaters…” + CLI `import-repeaters`
 - [x] **copy-scan-lists / copy-rx-groups** — merge scan lists or RX groups between same-family dumps
 - [x] **GTK Write + verify** — optional post-write read-back compare (same idea as CLI `--verify`)
 - [x] **Selective restore across contact backends** — `--no-contacts` / `write_parts` on AnyTone, TYT, OpenGD77, RadioFoundry, Radioddity, DM-32UV, GD-73, DR-1801UV

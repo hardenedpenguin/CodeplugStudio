@@ -986,8 +986,8 @@ static void channel_list_enable_drop(GtkWidget *list, AppState *st)
 typedef struct {
 	AppState *st;
 	GtkWindow *win;
-	GtkEntry *lat;
-	GtkEntry *lon;
+	GtkEntry *city;
+	GtkEntry *state;
 	GtkEntry *grid;
 	GtkSpinButton *radius;
 	GtkCheckButton *band_2m;
@@ -1056,29 +1056,35 @@ static void on_rpt_search(GtkButton *btn, gpointer data)
 {
 	RptImportCtx *ctx = data;
 	char cache[512];
-	const char *grid, *lat_s, *lon_s;
-	double lat = 0, lon = 0;
+	const char *city, *state, *grid;
+	double lat = 0, lon = 0, radius_mi;
 	struct cps_repeater_db all;
 	struct cps_repeater_query q;
 	size_t i;
 	int force;
 	(void)btn;
 
+	city = gtk_editable_get_text(GTK_EDITABLE(ctx->city));
+	state = gtk_editable_get_text(GTK_EDITABLE(ctx->state));
 	grid = gtk_editable_get_text(GTK_EDITABLE(ctx->grid));
-	lat_s = gtk_editable_get_text(GTK_EDITABLE(ctx->lat));
-	lon_s = gtk_editable_get_text(GTK_EDITABLE(ctx->lon));
-	if (grid && grid[0]) {
+	if (city && city[0]) {
+		gtk_label_set_text(ctx->status, "Looking up city…");
+		while (g_main_context_pending(NULL))
+			g_main_context_iteration(NULL, FALSE);
+		if (cps_rpt_geocode_city_state(city, state, &lat, &lon) != 0) {
+			gtk_label_set_text(ctx->status,
+					   "Could not find that city/state.");
+			return;
+		}
+	} else if (grid && grid[0]) {
 		if (cps_rpt_grid_to_latlon(grid, &lat, &lon) != 0) {
 			gtk_label_set_text(ctx->status, "Invalid Maidenhead grid.");
 			return;
 		}
 	} else {
-		lat = g_ascii_strtod(lat_s ? lat_s : "", NULL);
-		lon = g_ascii_strtod(lon_s ? lon_s : "", NULL);
-		if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
-			gtk_label_set_text(ctx->status, "Enter lat/lon or a grid square.");
-			return;
-		}
+		gtk_label_set_text(ctx->status,
+				   "Enter a city (and state) or a grid square.");
+		return;
 	}
 
 	force = gtk_check_button_get_active(ctx->fetch);
@@ -1098,10 +1104,11 @@ static void on_rpt_search(GtkButton *btn, gpointer data)
 		return;
 	}
 
+	radius_mi = gtk_spin_button_get_value(ctx->radius);
 	memset(&q, 0, sizeof(q));
 	q.lat = lat;
 	q.lon = lon;
-	q.radius_km = gtk_spin_button_get_value(ctx->radius);
+	q.radius_km = radius_mi * CPS_RPT_MI_TO_KM;
 	q.bands = rpt_bands_from_ui(ctx);
 	q.modes = rpt_modes_from_ui(ctx);
 	q.operational_only = 1;
@@ -1137,8 +1144,8 @@ static void on_rpt_search(GtkButton *btn, gpointer data)
 		else
 			snprintf(tone, sizeof(tone), "CSQ");
 
-		snprintf(label, sizeof(label), "%.1f km  %s  %.4f  %s  %s  %s",
-			 r->dist_km, r->callsign, r->rx_hz / 1e6, tone,
+		snprintf(label, sizeof(label), "%.1f mi  %s  %.4f  %s  %s  %s",
+			 r->dist_km * CPS_RPT_KM_TO_MI, r->callsign, r->rx_hz / 1e6, tone,
 			 r->mode[0] ? r->mode : "?", r->city[0] ? r->city : "");
 		check = gtk_check_button_new_with_label(label);
 		gtk_check_button_set_active(GTK_CHECK_BUTTON(check), TRUE);
@@ -1151,8 +1158,8 @@ static void on_rpt_search(GtkButton *btn, gpointer data)
 	{
 		char msg[96];
 		snprintf(msg, sizeof(msg),
-			 "%zu repeater%s within %.0f km (data from Hearham.com)",
-			 ctx->near.count, ctx->near.count == 1 ? "" : "s", q.radius_km);
+			 "%zu repeater%s within %.0f mi (data from Hearham.com)",
+			 ctx->near.count, ctx->near.count == 1 ? "" : "s", radius_mi);
 		gtk_label_set_text(ctx->status, msg);
 	}
 }
@@ -1249,32 +1256,32 @@ static void on_import_repeaters(GtkButton *btn, gpointer data)
 	gtk_window_set_child(GTK_WINDOW(win), box);
 
 	gtk_box_append(GTK_BOX(box),
-		       gtk_label_new("Search Hearham.com by location, then add selected "
-				     "repeaters as channels."));
+		       gtk_label_new("Search Hearham.com by city/state or grid, then add "
+				     "selected repeaters as channels."));
 
 	grid = gtk_grid_new();
 	gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
 	gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
 	gtk_box_append(GTK_BOX(box), grid);
 
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Latitude"), 0, 0, 1, 1);
-	ctx->lat = GTK_ENTRY(gtk_entry_new());
-	gtk_entry_set_placeholder_text(ctx->lat, "42.3");
-	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->lat), 1, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("City"), 0, 0, 1, 1);
+	ctx->city = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(ctx->city, "Alvin");
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->city), 1, 0, 1, 1);
 
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Longitude"), 2, 0, 1, 1);
-	ctx->lon = GTK_ENTRY(gtk_entry_new());
-	gtk_entry_set_placeholder_text(ctx->lon, "-122.8");
-	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->lon), 3, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("State"), 2, 0, 1, 1);
+	ctx->state = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(ctx->state, "TX");
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->state), 3, 0, 1, 1);
 
 	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("or grid"), 0, 1, 1, 1);
 	ctx->grid = GTK_ENTRY(gtk_entry_new());
-	gtk_entry_set_placeholder_text(ctx->grid, "CN82");
+	gtk_entry_set_placeholder_text(ctx->grid, "EL29");
 	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->grid), 1, 1, 1, 1);
 
-	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Radius km"), 2, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Radius mi"), 2, 1, 1, 1);
 	ctx->radius = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(1, 500, 1));
-	gtk_spin_button_set_value(ctx->radius, 50);
+	gtk_spin_button_set_value(ctx->radius, 30);
 	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->radius), 3, 1, 1, 1);
 
 	bands = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
