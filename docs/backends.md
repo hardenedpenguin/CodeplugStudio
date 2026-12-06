@@ -88,7 +88,8 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 ## Not covered yet
 
 - OpenRTX dedicated scan-list / RX-group membership banks (OBCF stores indices
-  on channels only; GTK edits those indices)
+  on channels only; GTK edits those indices; M17 channel/contact fields are
+  supported)
 - GPS roaming zone map canvas (DMS coordinate + zone-link editor is in GTK;
   no tile/WebKit map)
 

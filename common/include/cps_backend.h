@@ -70,11 +70,15 @@ struct cps_channel {
 	int radio_id;
 	int scan_list;
 	int rx_group;
-	uint8_t color_code; /* 0–15 */
+	uint8_t color_code; /* 0–15 (also OpenRTX M17 CAN when modulation=M17) */
 	uint8_t timeslot; /* 1 or 2 */
 	uint8_t rx_only;
 	/* AnyTone admit criterion: 0 Always, 1 Channel free, 2 Diff CC/tone, 3 Same CC */
 	uint8_t admit;
+	/* OpenRTX M17 channel info (ignored by other backends) */
+	uint8_t m17_mode; /* 1 voice, 2 data, 3 voice+data */
+	uint8_t m17_encr; /* 0 plain, 1 scrambler, 2 AES */
+	uint8_t m17_gps; /* 0 off, 1 embed GPS */
 };
 
 /* Subset of radio settings shared by capability pages.
@@ -214,6 +218,10 @@ struct cps_contact {
 	char name[32];
 	uint32_t id;
 	int type; /* 0 private, 1 group, 2 all */
+	/* OpenRTX: 0/2 = DMR, 3 = M17 (matches ORX_MODE_*). Other backends leave 0. */
+	int mode;
+	/* OpenRTX M17 destination callsign (base-40); empty when mode is DMR. */
+	char callsign[12];
 };
 
 struct cps_radio_id {

@@ -1,6 +1,9 @@
 #include "util.h"
 
+#include <ctype.h>
 #include <string.h>
+
+static const char m17_alphabet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
 
 /* CRC-16/AUG-CCITT (poly 0x1021, init 0x1D0F) — matches rtxlink crc16::AUG_CCITT. */
 uint16_t orx_crc16_aug_ccitt(const uint8_t *data, size_t len)
@@ -82,4 +85,66 @@ void orx_write_str(uint8_t *p, size_t n, const char *s)
 		p[i] = (uint8_t)s[i];
 		i++;
 	}
+}
+
+void orx_m17_addr_to_callsign(const uint8_t addr[6], char *out, size_t out_sz)
+{
+	uint64_t v = 0;
+	char tmp[10];
+	int n = 0;
+
+	if (!out || out_sz == 0)
+		return;
+	out[0] = '\0';
+	if (!addr)
+		return;
+	for (int i = 0; i < 6; i++)
+		v = (v << 8) | addr[i];
+	if (v == 0 || v == 0xFFFFFFFFFFFFull)
+		return;
+	while (v > 0 && n < 9) {
+		tmp[n++] = m17_alphabet[v % 40];
+		v /= 40;
+	}
+	while (n > 0 && tmp[n - 1] == ' ')
+		n--;
+	if ((size_t)n >= out_sz)
+		n = (int)out_sz - 1;
+	for (int i = 0; i < n; i++)
+		out[i] = tmp[i];
+	out[n] = '\0';
+}
+
+int orx_m17_callsign_to_addr(const char *callsign, uint8_t addr[6])
+{
+	char padded[9];
+	uint64_t v = 0;
+	size_t len = 0;
+
+	if (!addr)
+		return -1;
+	memset(addr, 0, 6);
+	memset(padded, ' ', sizeof(padded));
+	if (!callsign || !callsign[0])
+		return 0;
+	while (callsign[len] && len < 9) {
+		char c = (char)toupper((unsigned char)callsign[len]);
+		const char *p = strchr(m17_alphabet, c);
+		if (!p)
+			return -1;
+		padded[len] = c;
+		len++;
+	}
+	if (callsign[len])
+		return -1; /* >9 chars */
+	for (int i = 8; i >= 0; i--) {
+		const char *p = strchr(m17_alphabet, padded[i]);
+		int idx = p ? (int)(p - m17_alphabet) : 0;
+		v = v * 40 + (uint64_t)idx;
+	}
+	for (int i = 5; i >= 0; i--) {
+		addr[i] = (uint8_t)(v & 0xff);
+		v >>= 8;
+	}
+	return 0;
 }

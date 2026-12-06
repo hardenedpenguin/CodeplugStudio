@@ -73,6 +73,9 @@ typedef struct {
 	GtkDropDown *timeslot;
 	GtkDropDown *rx_only;
 	GtkDropDown *admit;
+	GtkDropDown *m17_mode;
+	GtkDropDown *m17_encr;
+	GtkDropDown *m17_gps;
 	GtkWidget *apply;
 	GtkWidget *dmr_box; /* digital rows: AnyTone / TYT / OpenRTX */
 	int *contact_nums;
@@ -205,6 +208,9 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 	ctx->timeslot = NULL;
 	ctx->rx_only = NULL;
 	ctx->admit = NULL;
+	ctx->m17_mode = NULL;
+	ctx->m17_encr = NULL;
+	ctx->m17_gps = NULL;
 
 	if (!ctx->dmr_box)
 		return;
@@ -238,12 +244,31 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 
 	ctx->color_code = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 15, 1));
 	gtk_spin_button_set_value(ctx->color_code, ch ? ch->color_code : 1);
-	ADD_DMR("Color code", GTK_WIDGET(ctx->color_code));
+	ADD_DMR(ctx->is_openrtx ? "CC / CAN" : "Color code", GTK_WIDGET(ctx->color_code));
 
 	ctx->timeslot = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 		(const char *[]){ "TS1", "TS2", NULL }));
 	gtk_drop_down_set_selected(ctx->timeslot, ch && ch->timeslot == 2 ? 1 : 0);
 	ADD_DMR("Time slot", GTK_WIDGET(ctx->timeslot));
+
+	if (ctx->is_openrtx) {
+		guint m17m = ch && ch->m17_mode >= 1 && ch->m17_mode <= 3
+				     ? (guint)(ch->m17_mode - 1)
+				     : 0;
+		guint m17e = ch && ch->m17_encr <= 2 ? ch->m17_encr : 0;
+		ctx->m17_mode = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
+			"Voice", "Data", "Voice + data", NULL }));
+		gtk_drop_down_set_selected(ctx->m17_mode, m17m);
+		ADD_DMR("M17 mode", GTK_WIDGET(ctx->m17_mode));
+		ctx->m17_encr = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
+			"Plain", "Scrambler", "AES", NULL }));
+		gtk_drop_down_set_selected(ctx->m17_encr, m17e);
+		ADD_DMR("M17 encryption", GTK_WIDGET(ctx->m17_encr));
+		ctx->m17_gps = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "No", "Yes", NULL }));
+		gtk_drop_down_set_selected(ctx->m17_gps, ch && ch->m17_gps ? 1 : 0);
+		ADD_DMR("M17 GPS", GTK_WIDGET(ctx->m17_gps));
+	}
 
 	ctx->rx_only = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 		(const char *[]){ "No", "Yes", NULL }));
@@ -442,6 +467,12 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 			guint a = gtk_drop_down_get_selected(ctx->admit);
 			ch.admit = a > 3 ? 0 : (uint8_t)a;
 		}
+		if (ctx->m17_mode)
+			ch.m17_mode = (uint8_t)gtk_drop_down_get_selected(ctx->m17_mode) + 1;
+		if (ctx->m17_encr)
+			ch.m17_encr = (uint8_t)gtk_drop_down_get_selected(ctx->m17_encr);
+		if (ctx->m17_gps)
+			ch.m17_gps = gtk_drop_down_get_selected(ctx->m17_gps) ? 1 : 0;
 	}
 
 	if (b->put_channel(st->session, &ch) != 0) {

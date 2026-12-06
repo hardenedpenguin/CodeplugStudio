@@ -12,8 +12,14 @@ typedef struct {
 	GtkLabel *heading;
 	GtkEntry *name;
 	GtkEntry *id;
+	GtkEntry *callsign;
 	GtkDropDown *type;
+	GtkDropDown *mode; /* OpenRTX: DMR / M17 */
+	GtkWidget *id_row_label;
+	GtkWidget *type_row_label;
+	GtkWidget *call_row_label;
 	GtkWidget *apply;
+	int is_openrtx;
 	int loaded;
 } ContactEdit;
 
@@ -38,9 +44,38 @@ static void contact_detail_clear(ContactEdit *ctx)
 		gtk_widget_set_visible(ctx->detail, FALSE);
 }
 
+static void contact_sync_mode_visibility(ContactEdit *ctx)
+{
+	int m17 = 0;
+
+	if (!ctx || !ctx->is_openrtx || !ctx->mode)
+		return;
+	m17 = gtk_drop_down_get_selected(ctx->mode) == 1;
+	if (ctx->id)
+		gtk_widget_set_visible(GTK_WIDGET(ctx->id), !m17);
+	if (ctx->id_row_label)
+		gtk_widget_set_visible(ctx->id_row_label, !m17);
+	if (ctx->type)
+		gtk_widget_set_visible(GTK_WIDGET(ctx->type), !m17);
+	if (ctx->type_row_label)
+		gtk_widget_set_visible(ctx->type_row_label, !m17);
+	if (ctx->callsign)
+		gtk_widget_set_visible(GTK_WIDGET(ctx->callsign), m17);
+	if (ctx->call_row_label)
+		gtk_widget_set_visible(ctx->call_row_label, m17);
+}
+
+static void on_contact_mode_changed(GtkDropDown *dd, GParamSpec *pspec, gpointer data)
+{
+	(void)dd;
+	(void)pspec;
+	contact_sync_mode_visibility(data);
+}
+
 static void contact_detail_load(ContactEdit *ctx, const struct cps_contact *c)
 {
 	char heading[64], idbuf[32];
+	int m17;
 
 	if (!ctx || !c)
 		return;
@@ -52,6 +87,13 @@ static void contact_detail_load(ContactEdit *ctx, const struct cps_contact *c)
 	snprintf(idbuf, sizeof(idbuf), "%u", c->id);
 	gtk_editable_set_text(GTK_EDITABLE(ctx->id), idbuf);
 	gtk_drop_down_set_selected(ctx->type, (guint)CLAMP(c->type, 0, 2));
+	m17 = c->mode == 3 || (c->mode == 0 && c->callsign[0] && !c->id);
+	if (ctx->mode)
+		gtk_drop_down_set_selected(ctx->mode, m17 ? 1 : 0);
+	if (ctx->callsign)
+		gtk_editable_set_text(GTK_EDITABLE(ctx->callsign),
+				      c->callsign[0] ? c->callsign : "");
+	contact_sync_mode_visibility(ctx);
 	gtk_widget_set_visible(ctx->empty, FALSE);
 	gtk_widget_set_visible(ctx->detail, TRUE);
 }
@@ -108,9 +150,20 @@ static void on_contact_apply(GtkButton *btn, gpointer data)
 	c = ctx->contact;
 	snprintf(c.name, sizeof(c.name), "%s",
 		 gtk_editable_get_text(GTK_EDITABLE(ctx->name)));
-	sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->id)), "%lu", &id);
-	c.id = (uint32_t)id;
-	c.type = (int)gtk_drop_down_get_selected(ctx->type);
+	if (ctx->is_openrtx && ctx->mode &&
+	    gtk_drop_down_get_selected(ctx->mode) == 1) {
+		const char *cs = gtk_editable_get_text(GTK_EDITABLE(ctx->callsign));
+		c.mode = 3; /* ORX_MODE_M17 */
+		c.id = 0;
+		c.type = 0;
+		snprintf(c.callsign, sizeof(c.callsign), "%s", cs ? cs : "");
+	} else {
+		sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->id)), "%lu", &id);
+		c.id = (uint32_t)id;
+		c.type = (int)gtk_drop_down_get_selected(ctx->type);
+		c.mode = ctx->is_openrtx ? 2 : 0; /* ORX_MODE_DMR or unset */
+		c.callsign[0] = '\0';
+	}
 
 	if (ctx->st->session->backend->put_contact(ctx->st->session, &c) != 0) {
 		cps_gtk_toast(ctx->st, "Failed to save contact");
@@ -134,6 +187,7 @@ static ContactEdit *build_contact_editor(AppState *st)
 	int row = 0;
 
 	ctx->st = st;
+	ctx->is_openrtx = cps_gtk_is_openrtx(st);
 	ctx->empty = gtk_label_new("Select a contact to edit, or add a new one.");
 	gtk_widget_set_halign(ctx->empty, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign(ctx->empty, GTK_ALIGN_CENTER);
@@ -171,18 +225,43 @@ static ContactEdit *build_contact_editor(AppState *st)
 		gtk_grid_attach(GTK_GRID(grid), w, 1, row, 1, 1);             \
 		row++;                                                         \
 	} while (0)
+#define ROW_KEEP(l, w, lab_out)                                                \
+	do {                                                                   \
+		GtkWidget *_l = gtk_label_new(l);                              \
+		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
+		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
+		gtk_grid_attach(GTK_GRID(grid), w, 1, row, 1, 1);             \
+		(lab_out) = _l;                                                \
+		row++;                                                         \
+	} while (0)
 
 	ctx->name = GTK_ENTRY(gtk_entry_new());
 	gtk_entry_set_max_length(ctx->name, 16);
 	gtk_widget_set_hexpand(GTK_WIDGET(ctx->name), TRUE);
 	ROW("Name", GTK_WIDGET(ctx->name));
+	if (ctx->is_openrtx) {
+		ctx->mode = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "DMR", "M17", NULL }));
+		g_signal_connect(ctx->mode, "notify::selected",
+				 G_CALLBACK(on_contact_mode_changed), ctx);
+		ROW("Mode", GTK_WIDGET(ctx->mode));
+	}
 	ctx->id = GTK_ENTRY(gtk_entry_new());
 	gtk_widget_set_hexpand(GTK_WIDGET(ctx->id), TRUE);
-	ROW("DMR ID", GTK_WIDGET(ctx->id));
+	ROW_KEEP("DMR ID", GTK_WIDGET(ctx->id), ctx->id_row_label);
 	ctx->type = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 		(const char *[]){ "Private", "Group", "All", NULL }));
-	ROW("Type", GTK_WIDGET(ctx->type));
+	ROW_KEEP("Type", GTK_WIDGET(ctx->type), ctx->type_row_label);
+	if (ctx->is_openrtx) {
+		ctx->callsign = GTK_ENTRY(gtk_entry_new());
+		gtk_entry_set_max_length(ctx->callsign, 9);
+		gtk_widget_set_hexpand(GTK_WIDGET(ctx->callsign), TRUE);
+		ROW_KEEP("M17 callsign", GTK_WIDGET(ctx->callsign),
+			 ctx->call_row_label);
+		contact_sync_mode_visibility(ctx);
+	}
 #undef ROW
+#undef ROW_KEEP
 
 	actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	ctx->apply = gtk_button_new_with_label("Apply");
@@ -414,7 +493,7 @@ void cps_gtk_contacts_reload(AppState *st)
 	static const CpsGtkCol cols[] = {
 		{ "#", 5, 0.0f, 0 },
 		{ "Name", 16, 0.0f, 1 },
-		{ "DMR ID", 12, 1.0f, 0 },
+		{ "ID / Call", 12, 1.0f, 0 },
 		{ "Type", 8, 0.0f, 0 },
 	};
 	const int ncols = (int)G_N_ELEMENTS(cols);
@@ -511,15 +590,23 @@ void cps_gtk_contacts_reload(AppState *st)
 		char num[8], idbuf[16];
 		const char *cells[4];
 		GtkWidget *row;
+		int is_m17 = contacts[i].mode == 3 ||
+			     (contacts[i].callsign[0] && !contacts[i].id);
 
 		snprintf(num, sizeof(num), "%04d", contacts[i].number);
-		snprintf(idbuf, sizeof(idbuf), "%u", contacts[i].id);
+		if (is_m17)
+			snprintf(idbuf, sizeof(idbuf), "%s",
+				 contacts[i].callsign[0] ? contacts[i].callsign
+							 : "(M17)");
+		else
+			snprintf(idbuf, sizeof(idbuf), "%u", contacts[i].id);
 		cells[0] = num;
 		cells[1] = contacts[i].name[0] ? contacts[i].name : "(unnamed)";
 		cells[2] = idbuf;
-		cells[3] = (contacts[i].type >= 0 && contacts[i].type <= 2)
-				   ? types[contacts[i].type]
-				   : "?";
+		cells[3] = is_m17 ? "M17"
+				  : ((contacts[i].type >= 0 && contacts[i].type <= 2)
+					     ? types[contacts[i].type]
+					     : "?");
 
 		row = gtk_list_box_row_new();
 		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),

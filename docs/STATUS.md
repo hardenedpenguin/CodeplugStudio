@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Scan / RX-group / radio-ID list reorder |
+| Last milestone | OpenRTX M17 channel + contact fields |
 
 ## Done
 
@@ -85,10 +85,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Channel drag-reorder** — same drag-to-swap pattern on the channel list
 - [x] **Contact move / drag-reorder** — Move up/down + drag-to-swap via list+put (no get_contact)
 - [x] **Scan / RX-group / radio-ID reorder** — Move up/down + drag-to-swap on all three master lists
+- [x] **OpenRTX M17 fields** — channel CAN/mode/encr/GPS; contact DMR↔M17 mode with base-40 callsign encode/decode
 
 ## Next (in order)
 
-1. [ ] OpenRTX M17 channel/contact fields (CAN, mode/encr, callsign address)
+1. [ ] OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
 
 ## Radio roadmap notes
 

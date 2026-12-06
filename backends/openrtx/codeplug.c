@@ -197,11 +197,23 @@ static void decode_channel(const uint8_t *raw, int number, struct cps_channel *o
 		out->tx_tone = tone_from_fm_byte(info[1]);
 	} else if (mode == ORX_MODE_DMR) {
 		const uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
-		out->color_code = info[0] & 0x0f; /* RX CC in low nibble */
+		/* RX CC in high nibble, TX in low; expose RX (or shared). */
+		out->color_code = (info[0] >> 4) & 0x0f;
 		out->timeslot = info[1] ? info[1] : 1;
-		out->contact = (int)orx_u16_le(info + 2); /* 0-based index → store as-is; UI 1-based later */
+		out->contact = (int)orx_u16_le(info + 2);
 		if (out->contact >= 0)
 			out->contact += 1; /* expose 1-based */
+	} else if (mode == ORX_MODE_M17) {
+		const uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
+		out->color_code = (info[0] >> 4) & 0x0f; /* RX CAN */
+		out->m17_mode = info[1] & 0x0f;
+		out->m17_encr = (info[1] >> 4) & 0x0f;
+		out->m17_gps = info[2] ? 1 : 0;
+		out->contact = (int)orx_u16_le(info + 3);
+		if (out->contact >= 0)
+			out->contact += 1;
+		if (out->m17_mode == 0)
+			out->m17_mode = 1; /* digital voice default */
 	}
 }
 
@@ -239,6 +251,17 @@ static void encode_channel_common(uint8_t *raw, const struct cps_channel *in)
 			info[0] = (uint8_t)((cc << 4) | cc); /* same RX/TX CC */
 			info[1] = in->timeslot == 2 ? 2 : 1;
 			orx_put_u16_le(info + 2,
+				       in->contact > 0 ? (uint16_t)(in->contact - 1) : 0);
+		} else if (raw[0] == ORX_MODE_M17) {
+			uint8_t can = in->color_code & 0x0f;
+			uint8_t mode = in->m17_mode >= 1 && in->m17_mode <= 3
+					       ? in->m17_mode
+					       : 1;
+			uint8_t encr = in->m17_encr <= 2 ? in->m17_encr : 0;
+			info[0] = (uint8_t)((can << 4) | can);
+			info[1] = (uint8_t)((encr << 4) | mode);
+			info[2] = in->m17_gps ? 1 : 0;
+			orx_put_u16_le(info + 3,
 				       in->contact > 0 ? (uint16_t)(in->contact - 1) : 0);
 		}
 	}
@@ -312,6 +335,7 @@ int orx_list_contacts(const struct orx_image *img, struct cps_contact *out, size
 		out[n].number = (int)i + 1;
 		orx_read_str(raw, ORX_STR_SIZE, out[n].name, sizeof(out[n].name));
 		mode = raw[ORX_STR_SIZE];
+		out[n].mode = mode;
 		if (mode == ORX_MODE_DMR) {
 			out[n].id = orx_u32_le(raw + ORX_STR_SIZE + 1);
 			out[n].type = raw[ORX_STR_SIZE + 1 + 4] & 0x3;
@@ -320,8 +344,12 @@ int orx_list_contacts(const struct orx_image *img, struct cps_contact *out, size
 			else if (out[n].type == 1)
 				out[n].type = 0; /* PRIVATE → cps private */
 			/* ALL(2) stays 2 */
+		} else if (mode == ORX_MODE_M17) {
+			orx_m17_addr_to_callsign(raw + ORX_STR_SIZE + 1, out[n].callsign,
+						 sizeof(out[n].callsign));
+			out[n].type = 0;
 		}
-		if (out[n].name[0] || out[n].id)
+		if (out[n].name[0] || out[n].id || out[n].callsign[0])
 			n++;
 	}
 	return (int)n;
@@ -346,15 +374,25 @@ int orx_put_contact(struct orx_image *img, const struct cps_contact *in)
 		return -1;
 	memset(raw, 0, ORX_CONTACT_SIZE);
 	orx_write_str(raw, ORX_STR_SIZE, in->name);
-	raw[ORX_STR_SIZE] = ORX_MODE_DMR;
-	orx_put_u32_le(raw + ORX_STR_SIZE + 1, in->id);
-	if (in->type == 0)
-		ctype = 1; /* private */
-	else if (in->type == 1)
-		ctype = 0; /* group */
-	else
-		ctype = 2; /* all */
-	raw[ORX_STR_SIZE + 1 + 4] = ctype;
+	if (in->mode == ORX_MODE_M17 ||
+	    (in->mode == 0 && in->callsign[0] && !in->id)) {
+		uint8_t addr[6];
+
+		raw[ORX_STR_SIZE] = ORX_MODE_M17;
+		if (orx_m17_callsign_to_addr(in->callsign, addr) != 0)
+			return -1;
+		memcpy(raw + ORX_STR_SIZE + 1, addr, 6);
+	} else {
+		raw[ORX_STR_SIZE] = ORX_MODE_DMR;
+		orx_put_u32_le(raw + ORX_STR_SIZE + 1, in->id);
+		if (in->type == 0)
+			ctype = 1; /* private */
+		else if (in->type == 1)
+			ctype = 0; /* group */
+		else
+			ctype = 2; /* all */
+		raw[ORX_STR_SIZE + 1 + 4] = ctype;
+	}
 	return 0;
 }
 

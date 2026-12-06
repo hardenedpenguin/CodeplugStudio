@@ -16,4 +16,8 @@ void orx_put_u64_le(uint8_t *p, uint64_t v);
 void orx_read_str(const uint8_t *p, size_t n, char *out, size_t out_sz);
 void orx_write_str(uint8_t *p, size_t n, const char *s);
 
+/* M17 base-40 callsign ↔ 6-byte big-endian address (spec appendix A). */
+void orx_m17_addr_to_callsign(const uint8_t addr[6], char *out, size_t out_sz);
+int orx_m17_callsign_to_addr(const char *callsign, uint8_t addr[6]);
+
 #endif
