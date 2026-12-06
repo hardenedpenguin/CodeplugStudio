@@ -1,4 +1,4 @@
-/* Synthesized from qdmr DMR6X2UV2Codeplug::Offset (D6X2UV + APRS/GPS roam) */
+/* Synthesized from qdmr DMR6X2UV2Codeplug::Offset; non-overlapping regions */
 static const struct at_region AT_REGIONS_D6X2UV2[] = {
     { 0x00800000u, 0x004000u }, /* Channel banks[0] */
     { 0x00840000u, 0x004000u }, /* Channel banks[1] */
@@ -77,8 +77,9 @@ static const struct at_region AT_REGIONS_D6X2UV2[] = {
     { 0x024C1300u, 0x000080u }, /* Zone Bitmap Element */
     { 0x024C1400u, 0x000020u }, /* Alarm Settings */
     { 0x024C1440u, 0x000030u }, /* DMR Alarm Extension */
-    { 0x024C1500u, 0x000240u }, /* Channel Bitmap Element */
-    { 0x024C1700u, 0x000600u }, /* DMR encryption keys (basic+enhanced) */
+    { 0x024C1500u, 0x000200u }, /* Channel Bitmap Element */
+    { 0x024C1700u, 0x000040u }, /* DMR encryption keys (basic) */
+    { 0x024C1800u, 0x000500u }, /* DMR encryption keys (enhanced) */
     { 0x024C2000u, 0x0003F0u }, /* Auto repeater offset frequency bank */
     { 0x024C2400u, 0x000210u }, /* 2-Tone functions */
     { 0x02500000u, 0x0000F0u }, /* General Settings */
@@ -101,5 +102,5 @@ static const struct at_region AT_REGIONS_D6X2UV2[] = {
     { 0x02940000u, 0x000C00u }, /* Analog Contacts */
     { 0x02980000u, 0x01F400u }, /* Group List Bank[0] */
 };
-static const size_t AT_REGIONS_D6X2UV2_COUNT = 100;
-#define AT_D6X2UV2_DUMP_BYTES 4118080u
+static const size_t AT_REGIONS_D6X2UV2_COUNT = 101;
+#define AT_D6X2UV2_DUMP_BYTES 4117824u

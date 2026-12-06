@@ -1,4 +1,4 @@
-/* Synthesized from qdmr D868UVCodeplug::Offset vs D878UV v4.00 coalesced map */
+/* Synthesized from qdmr D868UVCodeplug::Offset; non-overlapping regions */
 static const struct at_region AT_REGIONS_D868UVE[] = {
     { 0x00800000u, 0x002000u }, /* Channel banks[0] */
     { 0x00840000u, 0x002000u }, /* Channel banks[1] */
@@ -74,14 +74,15 @@ static const struct at_region AT_REGIONS_D868UVE[] = {
     { 0x024C1300u, 0x000080u }, /* Zone Bitmap Element */
     { 0x024C1400u, 0x000020u }, /* Alarm Settings */
     { 0x024C1440u, 0x000030u }, /* DMR Alarm Extension */
-    { 0x024C1500u, 0x000240u }, /* Channel Bitmap Element */
-    { 0x024C1700u, 0x000600u }, /* DMR encryption keys (basic+enhanced) */
+    { 0x024C1500u, 0x000200u }, /* Channel Bitmap Element */
+    { 0x024C1700u, 0x000040u }, /* DMR encryption keys (basic) */
+    { 0x024C1800u, 0x000500u }, /* DMR encryption keys (enhanced) */
     { 0x024C2000u, 0x0003F0u }, /* Auto repeater offset frequency bank */
     { 0x024C2400u, 0x000210u }, /* 2-Tone functions */
     { 0x02500000u, 0x0000D0u }, /* General Settings */
     { 0x02500100u, 0x000530u }, /* Zone A & B channels */
-    { 0x02501000u, 0x000240u }, /* APRS settings */
-    { 0x02501100u, 0x000100u }, /* DMR APRS message */
+    { 0x02501000u, 0x000030u }, /* APRS settings */
+    { 0x02501100u, 0x000030u }, /* DMR APRS message */
     { 0x02540000u, 0x001F40u }, /* Zone Names */
     { 0x02580000u, 0x001F40u }, /* Radio Ids */
     { 0x025C0000u, 0x000860u }, /* FM Quick Call Bank */
@@ -93,5 +94,5 @@ static const struct at_region AT_REGIONS_D868UVE[] = {
     { 0x02940000u, 0x000C00u }, /* Analog Contacts */
     { 0x02980000u, 0x01F400u }, /* Group List Bank[0] */
 };
-static const size_t AT_REGIONS_D868UVE_COUNT = 92;
-#define AT_D868UVE_DUMP_BYTES 3817888u
+static const size_t AT_REGIONS_D868UVE_COUNT = 93;
+#define AT_D868UVE_DUMP_BYTES 3816896u
