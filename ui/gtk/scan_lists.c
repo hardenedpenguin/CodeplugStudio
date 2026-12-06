@@ -47,6 +47,8 @@ static void append_chan_row(GtkListBox *box, int number, const char *name)
 	row = gtk_list_box_row_new();
 	label = gtk_label_new(line);
 	gtk_label_set_xalign(GTK_LABEL(label), 0);
+	gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand(label, TRUE);
 	gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
 	g_object_set_data(G_OBJECT(row), "ch-number", GINT_TO_POINTER(number));
 	gtk_list_box_append(box, row);
@@ -219,11 +221,37 @@ static void load_channel_catalog(ScanEdit *ctx)
 	g_free(chs);
 }
 
+static void bind_list_scroll(GtkWidget *scroll)
+{
+	gtk_widget_set_hexpand(scroll, TRUE);
+	gtk_widget_set_vexpand(scroll, TRUE);
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC,
+				       GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroll), FALSE);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), FALSE);
+	gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll), 140);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 120);
+}
+
+static void on_master_paned_map(GtkWidget *w, gpointer data)
+{
+	int width;
+	(void)data;
+
+	if (g_object_get_data(G_OBJECT(w), "cps-pos-init"))
+		return;
+	width = gtk_widget_get_width(w);
+	if (width < 100)
+		return;
+	gtk_paned_set_position(GTK_PANED(w), CLAMP(width * 2 / 5, 240, 380));
+	g_object_set_data(G_OBJECT(w), "cps-pos-init", GINT_TO_POINTER(1));
+}
+
 static ScanEdit *build_scan_editor(AppState *st)
 {
 	ScanEdit *ctx = g_malloc0(sizeof(*ctx));
-	GtkWidget *box, *grid, *lists, *avail_box, *mem_box, *mid;
-	GtkWidget *add_btn, *rem_btn, *avail_scroll, *mem_scroll, *detail_scroll;
+	GtkWidget *box, *grid, *lists, *avail_box, *mem_box, *xfer;
+	GtkWidget *add_btn, *rem_btn, *avail_scroll, *mem_scroll;
 	int row = 0;
 
 	ctx->st = st;
@@ -259,6 +287,7 @@ static ScanEdit *build_scan_editor(AppState *st)
 	lists = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_vexpand(lists, TRUE);
 	gtk_widget_set_hexpand(lists, TRUE);
+	gtk_box_set_homogeneous(GTK_BOX(lists), TRUE);
 	gtk_box_append(GTK_BOX(box), lists);
 
 	avail_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -266,33 +295,29 @@ static ScanEdit *build_scan_editor(AppState *st)
 	gtk_widget_set_vexpand(avail_box, TRUE);
 	gtk_box_append(GTK_BOX(avail_box), gtk_label_new("Available"));
 	avail_scroll = gtk_scrolled_window_new();
-	gtk_widget_set_vexpand(avail_scroll, TRUE);
-	gtk_widget_set_size_request(avail_scroll, 160, 160);
+	bind_list_scroll(avail_scroll);
 	ctx->available = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(ctx->available), "boxed-list");
 	gtk_list_box_set_selection_mode(ctx->available, GTK_SELECTION_SINGLE);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(avail_scroll),
 				      GTK_WIDGET(ctx->available));
 	gtk_box_append(GTK_BOX(avail_box), avail_scroll);
-	gtk_box_append(GTK_BOX(lists), avail_box);
-
-	mid = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-	gtk_widget_set_valign(mid, GTK_ALIGN_CENTER);
+	xfer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	add_btn = gtk_button_new_with_label("Add →");
 	rem_btn = gtk_button_new_with_label("← Remove");
 	g_signal_connect(add_btn, "clicked", G_CALLBACK(on_scan_add), ctx);
 	g_signal_connect(rem_btn, "clicked", G_CALLBACK(on_scan_remove), ctx);
-	gtk_box_append(GTK_BOX(mid), add_btn);
-	gtk_box_append(GTK_BOX(mid), rem_btn);
-	gtk_box_append(GTK_BOX(lists), mid);
+	gtk_box_append(GTK_BOX(xfer), add_btn);
+	gtk_box_append(GTK_BOX(xfer), rem_btn);
+	gtk_box_append(GTK_BOX(avail_box), xfer);
+	gtk_box_append(GTK_BOX(lists), avail_box);
 
 	mem_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 	gtk_widget_set_hexpand(mem_box, TRUE);
 	gtk_widget_set_vexpand(mem_box, TRUE);
 	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("Members"));
 	mem_scroll = gtk_scrolled_window_new();
-	gtk_widget_set_vexpand(mem_scroll, TRUE);
-	gtk_widget_set_size_request(mem_scroll, 160, 160);
+	bind_list_scroll(mem_scroll);
 	ctx->members = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(ctx->members), "boxed-list");
 	gtk_list_box_set_selection_mode(ctx->members, GTK_SELECTION_SINGLE);
@@ -306,12 +331,6 @@ static ScanEdit *build_scan_editor(AppState *st)
 	gtk_widget_set_halign(ctx->apply, GTK_ALIGN_START);
 	g_signal_connect(ctx->apply, "clicked", G_CALLBACK(on_scan_apply), ctx);
 	gtk_box_append(GTK_BOX(box), ctx->apply);
-
-	detail_scroll = gtk_scrolled_window_new();
-	gtk_widget_set_hexpand(detail_scroll, TRUE);
-	gtk_widget_set_vexpand(detail_scroll, TRUE);
-	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(detail_scroll), box);
-	g_object_set_data(G_OBJECT(ctx->detail), "detail-scroll", detail_scroll);
 
 	ctx->empty = gtk_label_new("Select a scan list to edit, or add a new one.");
 	gtk_widget_set_hexpand(ctx->empty, TRUE);
@@ -336,11 +355,7 @@ static void scan_detail_clear(ScanEdit *ctx)
 	clear_list_box(ctx->available);
 	gtk_widget_set_sensitive(ctx->detail, FALSE);
 	gtk_widget_set_visible(ctx->empty, TRUE);
-	{
-		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
-		if (scroll)
-			gtk_widget_set_visible(scroll, FALSE);
-	}
+	gtk_widget_set_visible(ctx->detail, FALSE);
 }
 
 static void scan_detail_load(ScanEdit *ctx, const struct cps_scan_list *sl)
@@ -365,11 +380,7 @@ static void scan_detail_load(ScanEdit *ctx, const struct cps_scan_list *sl)
 
 	gtk_widget_set_sensitive(ctx->detail, TRUE);
 	gtk_widget_set_visible(ctx->empty, FALSE);
-	{
-		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
-		if (scroll)
-			gtk_widget_set_visible(scroll, TRUE);
-	}
+	gtk_widget_set_visible(ctx->detail, TRUE);
 }
 
 static void on_scan_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
@@ -695,11 +706,15 @@ void cps_gtk_scan_lists_reload(AppState *st)
 	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
 	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
 	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_end_child(GTK_PANED(paned), TRUE);
 	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	g_signal_connect(paned, "map", G_CALLBACK(on_master_paned_map), NULL);
 	gtk_box_append(GTK_BOX(st->scan_lists_host), paned);
 
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller),
+							FALSE);
 	gtk_widget_set_size_request(scroller, 280, -1);
 	list = gtk_list_box_new();
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
@@ -717,8 +732,7 @@ void cps_gtk_scan_lists_reload(AppState *st)
 	gtk_widget_set_hexpand(right, TRUE);
 	gtk_widget_set_vexpand(right, TRUE);
 	gtk_box_append(GTK_BOX(right), ctx->empty);
-	gtk_box_append(GTK_BOX(right),
-		       g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll"));
+	gtk_box_append(GTK_BOX(right), ctx->detail);
 	gtk_paned_set_end_child(GTK_PANED(paned), right);
 
 	if (st->session->backend->put_scan_list)

@@ -1597,7 +1597,7 @@ int cps_gtk_run(int argc, char **argv)
 	(void)argc;
 	memset(&st, 0, sizeof(st));
 	st.app = adw_application_new("io.github.hardenedpenguin.CodeplugStudio",
-				     G_APPLICATION_DEFAULT_FLAGS);
+				    G_APPLICATION_DEFAULT_FLAGS);
 	g_signal_connect(st.app, "activate", G_CALLBACK(on_activate), &st);
 	/* Drop CLI subcommand args — GApplication would treat "ui" as a file. */
 	av[0] = argv[0];

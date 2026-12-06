@@ -927,8 +927,14 @@ static void fill_roaming_zone_editor(OptionalPage *page, cJSON *zone, GtkWidget 
 	gtk_widget_set_vexpand(avail_box, TRUE);
 	gtk_box_append(GTK_BOX(avail_box), gtk_label_new("Available roaming channels"));
 	avail_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_hexpand(avail_scroll, TRUE);
 	gtk_widget_set_vexpand(avail_scroll, TRUE);
-	gtk_widget_set_size_request(avail_scroll, 160, 180);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(avail_scroll),
+							FALSE);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(avail_scroll),
+							 FALSE);
+	gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(avail_scroll), 140);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(avail_scroll), 120);
 	page->zone_available = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(page->zone_available), "boxed-list");
 	gtk_list_box_set_selection_mode(page->zone_available, GTK_SELECTION_SINGLE);
@@ -952,8 +958,14 @@ static void fill_roaming_zone_editor(OptionalPage *page, cJSON *zone, GtkWidget 
 	gtk_widget_set_vexpand(mem_box, TRUE);
 	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("Zone members"));
 	mem_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_hexpand(mem_scroll, TRUE);
 	gtk_widget_set_vexpand(mem_scroll, TRUE);
-	gtk_widget_set_size_request(mem_scroll, 160, 180);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(mem_scroll),
+							FALSE);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(mem_scroll),
+							 FALSE);
+	gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(mem_scroll), 140);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(mem_scroll), 120);
 	page->zone_members = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(page->zone_members), "boxed-list");
 	gtk_list_box_set_selection_mode(page->zone_members, GTK_SELECTION_SINGLE);

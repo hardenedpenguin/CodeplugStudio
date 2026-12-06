@@ -245,7 +245,8 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 		GtkWidget *_l = gtk_label_new(label);                          \
 		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
 		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
-		gtk_widget_set_hexpand(widget, TRUE);                          \
+		gtk_widget_set_hexpand(widget, FALSE);                         \
+		gtk_widget_set_halign(widget, GTK_ALIGN_START);                \
 		gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);         \
 		row++;                                                         \
 	} while (0)
@@ -519,6 +520,9 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 	cps_gtk_set_status(st, "Updated CH%03d", keep);
 }
 
+/* Editor is a fixed-width form (labels + 16-char name / freq fields). */
+#define CPS_CH_EDITOR_WIDTH 280
+
 static EditCtx *build_channel_editor(AppState *st)
 {
 	EditCtx *ctx = g_malloc0(sizeof(*ctx));
@@ -534,7 +538,8 @@ static EditCtx *build_channel_editor(AppState *st)
 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
 	gtk_widget_set_margin_start(box, 8);
 	gtk_widget_set_margin_end(box, 4);
-	gtk_widget_set_hexpand(box, TRUE);
+	gtk_widget_set_hexpand(box, FALSE);
+	gtk_widget_set_halign(box, GTK_ALIGN_START);
 	gtk_widget_set_vexpand(box, TRUE);
 	ctx->detail = box;
 
@@ -553,22 +558,28 @@ static EditCtx *build_channel_editor(AppState *st)
 		GtkWidget *_l = gtk_label_new(label);                          \
 		gtk_widget_set_halign(_l, GTK_ALIGN_END);                      \
 		gtk_grid_attach(GTK_GRID(grid), _l, 0, row, 1, 1);             \
-		gtk_widget_set_hexpand(widget, TRUE);                          \
+		gtk_widget_set_hexpand(widget, FALSE);                         \
+		gtk_widget_set_halign(widget, GTK_ALIGN_START);                \
 		gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);         \
 		row++;                                                         \
 	} while (0)
 
 	ctx->name = GTK_ENTRY(gtk_entry_new());
-	gtk_entry_set_max_length(ctx->name, ctx->is_anytone ? 16 : 16);
+	gtk_entry_set_max_length(ctx->name, 16);
+	gtk_editable_set_width_chars(GTK_EDITABLE(ctx->name), 16);
 	ADD_ROW("Name", GTK_WIDGET(ctx->name));
 
 	ctx->rx = GTK_ENTRY(gtk_entry_new());
+	gtk_editable_set_width_chars(GTK_EDITABLE(ctx->rx), 12);
 	ADD_ROW("RX MHz", GTK_WIDGET(ctx->rx));
 	ctx->tx = GTK_ENTRY(gtk_entry_new());
+	gtk_editable_set_width_chars(GTK_EDITABLE(ctx->tx), 12);
 	ADD_ROW("TX MHz", GTK_WIDGET(ctx->tx));
 	ctx->rx_tone = GTK_ENTRY(gtk_entry_new());
+	gtk_editable_set_width_chars(GTK_EDITABLE(ctx->rx_tone), 12);
 	ADD_ROW("RX tone", GTK_WIDGET(ctx->rx_tone));
 	ctx->tx_tone = GTK_ENTRY(gtk_entry_new());
+	gtk_editable_set_width_chars(GTK_EDITABLE(ctx->tx_tone), 12);
 	ADD_ROW("TX tone", GTK_WIDGET(ctx->tx_tone));
 
 	if (ctx->is_anytone) {
@@ -591,9 +602,11 @@ static EditCtx *build_channel_editor(AppState *st)
 			(const char *[]){ "FM", "DMR", "M17", NULL }));
 	} else {
 		ctx->power_w = GTK_WIDGET(gtk_entry_new());
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->power_w), 6);
 		ADD_ROW("Power", ctx->power_w);
 		ctx->groups = GTK_ENTRY(gtk_entry_new());
 		gtk_entry_set_max_length(ctx->groups, 4);
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->groups), 4);
 		ADD_ROW("Groups", GTK_WIDGET(ctx->groups));
 		ctx->mod = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 			(const char *[]){ "Auto", "FM", "AM", "USB", NULL }));
@@ -606,15 +619,19 @@ static EditCtx *build_channel_editor(AppState *st)
 	if (ctx->is_openrtx) {
 		ctx->descr = GTK_ENTRY(gtk_entry_new());
 		gtk_entry_set_max_length(ctx->descr, 32);
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->descr), 16);
 		ADD_ROW("Description", GTK_WIDGET(ctx->descr));
 		ctx->has_geo = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 			(const char *[]){ "No", "Yes", NULL }));
 		ADD_ROW("Store location", GTK_WIDGET(ctx->has_geo));
 		ctx->lat = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->lat), 12);
 		ADD_ROW("Latitude", GTK_WIDGET(ctx->lat));
 		ctx->lon = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->lon), 12);
 		ADD_ROW("Longitude", GTK_WIDGET(ctx->lon));
 		ctx->alt_m = GTK_ENTRY(gtk_entry_new());
+		gtk_editable_set_width_chars(GTK_EDITABLE(ctx->alt_m), 8);
 		ADD_ROW("Altitude m MSL", GTK_WIDGET(ctx->alt_m));
 	}
 #undef ADD_ROW
@@ -629,12 +646,16 @@ static EditCtx *build_channel_editor(AppState *st)
 	gtk_box_append(GTK_BOX(box), ctx->apply);
 
 	ctx->detail_scroll = gtk_scrolled_window_new();
-	gtk_widget_set_hexpand(ctx->detail_scroll, TRUE);
+	gtk_widget_set_hexpand(ctx->detail_scroll, FALSE);
+	gtk_widget_set_halign(ctx->detail_scroll, GTK_ALIGN_START);
 	gtk_widget_set_vexpand(ctx->detail_scroll, TRUE);
+	gtk_scrolled_window_set_propagate_natural_width(
+		GTK_SCROLLED_WINDOW(ctx->detail_scroll), TRUE);
+	gtk_widget_set_size_request(ctx->detail_scroll, CPS_CH_EDITOR_WIDTH, -1);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(ctx->detail_scroll), box);
 
 	ctx->empty = gtk_label_new("Select a channel to edit.");
-	gtk_widget_set_hexpand(ctx->empty, TRUE);
+	gtk_widget_set_hexpand(ctx->empty, FALSE);
 	gtk_widget_set_vexpand(ctx->empty, TRUE);
 	gtk_label_set_justify(GTK_LABEL(ctx->empty), GTK_JUSTIFY_CENTER);
 	gtk_widget_set_halign(ctx->empty, GTK_ALIGN_CENTER);
@@ -1408,6 +1429,21 @@ static void on_add_channel(GtkButton *btn, gpointer data)
 	}
 }
 
+static void on_channels_paned_map(GtkWidget *w, gpointer data)
+{
+	int width;
+
+	(void)data;
+	if (g_object_get_data(G_OBJECT(w), "cps-pos-init"))
+		return;
+	width = gtk_widget_get_width(w);
+	if (width < 100)
+		return;
+	gtk_paned_set_position(GTK_PANED(w),
+			       MAX(width - CPS_CH_EDITOR_WIDTH, 200));
+	g_object_set_data(G_OBJECT(w), "cps-pos-init", GINT_TO_POINTER(1));
+}
+
 void cps_gtk_channels_reload(AppState *st)
 {
 	GtkWidget *child;
@@ -1416,14 +1452,14 @@ void cps_gtk_channels_reload(AppState *st)
 	struct cps_channel *channels;
 	int n = 0, cap, keep = 0;
 	static const CpsGtkCol cols[] = {
-		{ "CH", 5, 0.0f, 0 },
-		{ "Name", 14, 0.0f, 1 },
-		{ "RX MHz", 11, 1.0f, 0 },
-		{ "TX MHz", 11, 1.0f, 0 },
-		{ "Mode", 8, 0.0f, 0 },
+		{ "CH", 4, 0.0f, 0 },
+		{ "Name", 12, 0.0f, 1 },
+		{ "RX MHz", 10, 1.0f, 0 },
+		{ "TX MHz", 10, 1.0f, 0 },
+		{ "Mode", 7, 0.0f, 0 },
 		{ "BW", 3, 0.5f, 0 },
-		{ "RX tone", 10, 0.0f, 0 },
-		{ "TX tone", 10, 0.0f, 0 },
+		{ "RX tone", 8, 0.0f, 0 },
+		{ "TX tone", 8, 0.0f, 0 },
 	};
 	const int ncols = (int)G_N_ELEMENTS(cols);
 
@@ -1491,14 +1527,20 @@ void cps_gtk_channels_reload(AppState *st)
 	gtk_widget_set_hexpand(paned, TRUE);
 	gtk_widget_set_vexpand(paned, TRUE);
 	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
-	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
-	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_start_child(GTK_PANED(paned), TRUE);
+	/* Editor stays at form width; channel list takes the leftover space. */
+	gtk_paned_set_resize_end_child(GTK_PANED(paned), FALSE);
+	gtk_paned_set_shrink_end_child(GTK_PANED(paned), FALSE);
 	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	g_signal_connect(paned, "map", G_CALLBACK(on_channels_paned_map), NULL);
 	gtk_box_append(GTK_BOX(st->channels_host), paned);
 
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
-	gtk_widget_set_size_request(scroller, 420, -1);
+	gtk_widget_set_hexpand(scroller, TRUE);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller),
+							FALSE);
+	gtk_widget_set_size_request(scroller, 280, -1);
 	list = gtk_list_box_new();
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
@@ -1511,8 +1553,10 @@ void cps_gtk_channels_reload(AppState *st)
 	ctx = build_channel_editor(st);
 	g_object_set_data_full(G_OBJECT(st->channels_host), "channel-edit", ctx, free_edit_ctx);
 	right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	gtk_widget_set_hexpand(right, TRUE);
+	gtk_widget_set_hexpand(right, FALSE);
+	gtk_widget_set_halign(right, GTK_ALIGN_START);
 	gtk_widget_set_vexpand(right, TRUE);
+	gtk_widget_set_size_request(right, CPS_CH_EDITOR_WIDTH, -1);
 	gtk_box_append(GTK_BOX(right), ctx->empty);
 	gtk_box_append(GTK_BOX(right), ctx->detail_scroll);
 	gtk_paned_set_end_child(GTK_PANED(paned), right);

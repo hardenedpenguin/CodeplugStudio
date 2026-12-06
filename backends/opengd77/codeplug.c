@@ -641,12 +641,24 @@ int ogd_cp_list_radio_ids(const struct ogd_image *img, struct cps_radio_id *out,
 {
 	const uint8_t *gs;
 
-	if (!img || !img->have || !out || cap < 1)
+	if (!img || !out || cap < 1)
 		return -1;
-	gs = ogd_image_ptr(img, OGD_MEM_FLASH, OGD_ADDR_GENERAL, OGD_GENERAL_SIZE);
-	if (!gs && img->layout == OGD_LAYOUT_GD77)
+	if (!img->have)
+		return 0;
+	/* Prefer layout-correct memory; fall back so GD77/UV380 both work. */
+	if (img->layout == OGD_LAYOUT_GD77) {
 		gs = ogd_image_ptr(img, OGD_MEM_EEPROM, OGD_ADDR_GENERAL,
 				   OGD_GENERAL_SIZE);
+		if (!gs)
+			gs = ogd_image_ptr(img, OGD_MEM_FLASH, OGD_ADDR_GENERAL,
+					   OGD_GENERAL_SIZE);
+	} else {
+		gs = ogd_image_ptr(img, OGD_MEM_FLASH, OGD_ADDR_GENERAL,
+				   OGD_GENERAL_SIZE);
+		if (!gs)
+			gs = ogd_image_ptr(img, OGD_MEM_EEPROM, OGD_ADDR_GENERAL,
+					   OGD_GENERAL_SIZE);
+	}
 	if (!gs)
 		return 0;
 	memset(&out[0], 0, sizeof(out[0]));

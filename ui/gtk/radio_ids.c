@@ -400,6 +400,20 @@ static void on_add_radio_id(GtkButton *btn, gpointer data)
 	cps_gtk_toast(st, "New radio ID pending — edit fields and click Apply");
 }
 
+static void on_radio_ids_paned_map(GtkWidget *w, gpointer data)
+{
+	int width;
+
+	(void)data;
+	if (g_object_get_data(G_OBJECT(w), "cps-pos-init"))
+		return;
+	width = gtk_widget_get_width(w);
+	if (width < 100)
+		return;
+	gtk_paned_set_position(GTK_PANED(w), CLAMP(width * 2 / 5, 240, 380));
+	g_object_set_data(G_OBJECT(w), "cps-pos-init", GINT_TO_POINTER(1));
+}
+
 void cps_gtk_radio_ids_reload(AppState *st)
 {
 	GtkWidget *child, *scroller, *list, *toolbar, *add, *paned, *right;
@@ -413,6 +427,8 @@ void cps_gtk_radio_ids_reload(AppState *st)
 
 	while ((child = gtk_widget_get_first_child(st->radio_ids_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->radio_ids_host), child);
+	g_object_set_data(G_OBJECT(st->radio_ids_host), "radio-id-edit", NULL);
+	g_object_set_data(G_OBJECT(st->radio_ids_host), "radio-id-list", NULL);
 
 	if (!st->session || !st->session->backend ||
 	    !st->session->backend->list_radio_ids) {
@@ -424,10 +440,9 @@ void cps_gtk_radio_ids_reload(AppState *st)
 	ids = g_new0(struct cps_radio_id, (gsize)cap);
 	n = st->session->backend->list_radio_ids(st->session, ids, (size_t)cap);
 	if (n < 0) {
-		g_free(ids);
-		gtk_box_append(GTK_BOX(st->radio_ids_host),
-			       gtk_label_new("Could not load radio IDs."));
-		return;
+		/* Keep the editor usable; treat as empty until a successful Read. */
+		n = 0;
+		cps_gtk_set_status(st, "Radio IDs unavailable — try Read from radio");
 	}
 
 	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -462,14 +477,18 @@ void cps_gtk_radio_ids_reload(AppState *st)
 	gtk_widget_set_hexpand(paned, TRUE);
 	gtk_widget_set_vexpand(paned, TRUE);
 	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
-	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
+	gtk_paned_set_shrink_start_child(GTK_PANED(paned), TRUE);
 	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_end_child(GTK_PANED(paned), FALSE);
 	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	g_signal_connect(paned, "map", G_CALLBACK(on_radio_ids_paned_map), NULL);
 	gtk_box_append(GTK_BOX(st->radio_ids_host), paned);
 
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
-	gtk_widget_set_size_request(scroller, 280, -1);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller),
+							FALSE);
+	gtk_widget_set_size_request(scroller, 240, -1);
 	list = gtk_list_box_new();
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
@@ -485,6 +504,7 @@ void cps_gtk_radio_ids_reload(AppState *st)
 	right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_widget_set_hexpand(right, TRUE);
 	gtk_widget_set_vexpand(right, TRUE);
+	gtk_widget_set_size_request(right, 280, -1);
 	gtk_box_append(GTK_BOX(right), ctx->empty);
 	gtk_box_append(GTK_BOX(right), ctx->detail);
 	gtk_paned_set_end_child(GTK_PANED(paned), right);
