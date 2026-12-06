@@ -50,7 +50,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Radioddity GD-77 / RD-5R** — HID (15a2:0073) program mode, `.rdcp` dump/restore, channel list/get/put
 - [x] **OpenGD77 / OpenUV380** — USB serial (1fc9:0094), `.ogdcp` dump/restore, channel list/get/put (both layouts)
 - [x] **Baofeng DM-32UV** — serial (067b:23a3), address-map discovery, `.d32cp` dump/restore, channel list/get/put
-- [x] **BTECH DMR-6X2UV / PRO** — Identify aliases `D6X2UV`/`D6X2UV2` map onto AnyTone D878UV/D878UV2 regions
+- [x] **BTECH DMR-6X2UV / PRO** — Identify `D6X2UV`/`D6X2UV2` (now dedicated memmaps; see below)
 - [x] **Radioddity GD-73** — C7000 USB bulk (1206:0227), `.g73cp` dump/restore, channel list/get/put
 - [x] **Baofeng DR-1801UV** — Auctus A6 serial (067b:23a3, shared cable ID with DM-32; identify via `BF1801`), `.d18cp` dump/restore, channels
 - [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map; optional JSON still shared with D878
