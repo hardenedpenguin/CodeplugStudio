@@ -15,7 +15,7 @@ reference).
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
 | `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels, contacts, zones, scan, RX groups |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
-| `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels |
+| `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels |
 
 udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
@@ -49,13 +49,17 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - Zones hold up to 80 channels (68 zones). Scan-list bank is present in the
   dump even though some OpenGD77 firmwares prefer zone scan.
 
-### DM-32 / GD-73 / DR-1801
+### GD-73
+
+- Dense count-prefixed banks (qdmr `GD73Codeplug`); Unicode names; contact IDs
+  are little-endian u32 (not BCD).
+
+### DM-32 / DR-1801
 
 - Channel list/get/put only so far; zones, contacts, scan, and RX groups are
   backlog ([STATUS](STATUS.md#next-in-order)).
 - DM-32UV and DR-1801UV share cable VID/PID `067b:23a3`; autodetection uses
   Identify (`PSEARCH` vs `BF1801`).
-- OpenGD77 and OpenUV380 share `1fc9:0094` with different flash maps.
 
 ## Not covered yet
 

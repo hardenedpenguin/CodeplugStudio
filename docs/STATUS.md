@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | OpenGD77/OpenUV380 contacts, zones, scan lists, RX groups |
+| Last milestone | GD-73 contacts, zones, scan lists, RX groups |
 
 ## Done
 
@@ -56,12 +56,13 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Baofeng DM-32UV** — serial (067b:23a3), address-map discovery, `.d32cp` dump/restore, channel list/get/put
 - [x] **BTECH DMR-6X2UV / PRO** — Identify `D6X2UV`/`D6X2UV2` (now dedicated memmaps; see below)
 - [x] **Radioddity GD-73** — C7000 USB bulk (1206:0227), `.g73cp` dump/restore, channel list/get/put
+- [x] **GD-73 contacts / zones / scan / RX groups** — dense count-prefixed banks, Unicode names
 - [x] **Baofeng DR-1801UV** — Auctus A6 serial (067b:23a3, shared cable ID with DM-32; identify via `BF1801`), `.d18cp` dump/restore, channels
 - [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map; optional JSON still shared with D878
 
 ## Next (in order)
 
-1. [ ] DM-32UV / GD-73 / DR-1801UV zones / contacts / scan / RX groups
+1. [ ] DM-32UV / DR-1801UV zones / contacts / scan / RX groups
 2. [ ] Dedicated D868 / D6X2 optional-settings JSON (stop reusing d878uv_v4.00.json)
 3. [ ] TYT menu / button settings blocks
 4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
@@ -88,7 +89,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - Admit criterion editing on channels (preserved on save)
 - Dedicated D868 / D6X2 optional-settings JSON (memmaps done; JSON still D878 reuse)
 - OpenRTX backend
-- DM-32UV / GD-73 / DR-1801UV zones/contacts/scan/RX-group editors
+- DM-32UV / DR-1801UV zones/contacts/scan/RX-group editors
 
 ## How to verify right now
 
