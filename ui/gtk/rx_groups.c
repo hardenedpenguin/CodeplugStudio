@@ -413,6 +413,175 @@ static void select_rxg_number(GtkListBox *list, int number)
 	}
 }
 
+static int find_rxg(const struct cps_rx_group *list, int n, int number,
+		    struct cps_rx_group *out)
+{
+	for (int i = 0; i < n; i++) {
+		if (list[i].number == number) {
+			*out = list[i];
+			return 0;
+		}
+	}
+	return -1;
+}
+
+static int swap_rxg_slots(AppState *st, int na, int nb)
+{
+	struct cps_rx_group *list;
+	struct cps_rx_group a, b;
+	int n, cap = 256;
+	const struct cps_backend *be;
+
+	if (!st->session || !st->session->backend || na < 1 || nb < 1 || na == nb)
+		return -1;
+	be = st->session->backend;
+	if (!be->list_rx_groups || !be->put_rx_group)
+		return -1;
+	list = g_new0(struct cps_rx_group, (gsize)cap);
+	n = be->list_rx_groups(st->session, list, (size_t)cap);
+	if (n < 0) {
+		g_free(list);
+		return -1;
+	}
+	if (find_rxg(list, n, na, &a) != 0 || find_rxg(list, n, nb, &b) != 0) {
+		g_free(list);
+		return -1;
+	}
+	g_free(list);
+	a.number = nb;
+	b.number = na;
+	if (be->put_rx_group(st->session, &a) != 0)
+		return -1;
+	if (be->put_rx_group(st->session, &b) != 0)
+		return -1;
+	return 0;
+}
+
+static GtkListBoxRow *selected_rxg_row(GtkListBox *list)
+{
+	GtkListBoxRow *row = gtk_list_box_get_selected_row(list);
+	if (!row || !g_object_get_data(G_OBJECT(row), "rx-group"))
+		return NULL;
+	return row;
+}
+
+static void on_move_rxg(AppState *st, int delta)
+{
+	GtkListBox *list;
+	GtkListBoxRow *row, *other;
+	struct cps_rx_group *a, *b;
+	int na, nb, idx;
+
+	list = g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-list");
+	if (!list)
+		return;
+	row = selected_rxg_row(list);
+	if (!row)
+		return;
+	idx = gtk_list_box_row_get_index(row);
+	other = gtk_list_box_get_row_at_index(list, idx + delta);
+	if (!other)
+		return;
+	a = g_object_get_data(G_OBJECT(row), "rx-group");
+	b = g_object_get_data(G_OBJECT(other), "rx-group");
+	if (!a || !b)
+		return;
+	na = a->number;
+	nb = b->number;
+	if (swap_rxg_slots(st, na, nb) != 0) {
+		cps_gtk_toast(st, "Failed to move RX group");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_rx_groups_reload(st);
+	list = g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-list");
+	if (list)
+		select_rxg_number(list, nb);
+	cps_gtk_set_status(st, "Moved RX group %03d ↔ %03d", na, nb);
+}
+
+static void on_rxg_move_up(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_rxg(data, -1);
+}
+
+static void on_rxg_move_down(GtkButton *btn, gpointer data)
+{
+	(void)btn;
+	on_move_rxg(data, 1);
+}
+
+static GdkContentProvider *on_rxg_drag_prepare(GtkDragSource *source, double x, double y,
+						gpointer data)
+{
+	GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+	struct cps_rx_group *g = g_object_get_data(G_OBJECT(widget), "rx-group");
+	(void)x;
+	(void)y;
+	(void)data;
+
+	if (!g)
+		return NULL;
+	return gdk_content_provider_new_typed(G_TYPE_INT, g->number);
+}
+
+static gboolean on_rxg_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+			    gpointer data)
+{
+	AppState *st = data;
+	GtkListBox *list =
+		GTK_LIST_BOX(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)));
+	GtkListBoxRow *dest;
+	struct cps_rx_group *dg;
+	int src_num, dest_num;
+	(void)x;
+
+	if (!st || !G_VALUE_HOLDS(value, G_TYPE_INT))
+		return FALSE;
+	src_num = g_value_get_int(value);
+	dest = gtk_list_box_get_row_at_y(list, (int)y);
+	if (!dest)
+		return FALSE;
+	dg = g_object_get_data(G_OBJECT(dest), "rx-group");
+	if (!dg)
+		return FALSE;
+	dest_num = dg->number;
+	if (src_num == dest_num)
+		return TRUE;
+	if (swap_rxg_slots(st, src_num, dest_num) != 0) {
+		cps_gtk_toast(st, "Failed to reorder RX group");
+		return FALSE;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_rx_groups_reload(st);
+	{
+		GtkListBox *reloaded =
+			g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-list");
+		if (reloaded)
+			select_rxg_number(reloaded, dest_num);
+	}
+	cps_gtk_set_status(st, "Moved RX group %03d ↔ %03d", src_num, dest_num);
+	return TRUE;
+}
+
+static void rxg_row_enable_drag(GtkWidget *row)
+{
+	GtkDragSource *src = gtk_drag_source_new();
+
+	gtk_drag_source_set_actions(src, GDK_ACTION_MOVE);
+	g_signal_connect(src, "prepare", G_CALLBACK(on_rxg_drag_prepare), NULL);
+	gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(src));
+}
+
+static void rxg_list_enable_drop(GtkWidget *list, AppState *st)
+{
+	GtkDropTarget *target = gtk_drop_target_new(G_TYPE_INT, GDK_ACTION_MOVE);
+
+	g_signal_connect(target, "drop", G_CALLBACK(on_rxg_drop), st);
+	gtk_widget_add_controller(list, GTK_EVENT_CONTROLLER(target));
+}
+
 static void on_add_rxg(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
@@ -480,7 +649,7 @@ void cps_gtk_rx_groups_reload(AppState *st)
 	if (!st->session || !st->session->backend ||
 	    !st->session->backend->list_rx_groups) {
 		gtk_box_append(GTK_BOX(st->rx_groups_host),
-			       gtk_label_new("RX groups are available for AnyTone codeplugs."));
+			       gtk_label_new("RX groups require a codeplug with RX-group support."));
 		return;
 	}
 
@@ -496,10 +665,20 @@ void cps_gtk_rx_groups_reload(AppState *st)
 	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_margin_bottom(toolbar, 8);
 	if (st->session->backend->put_rx_group) {
+		GtkWidget *up, *down, *hint;
 		add = gtk_button_new_with_label("Add RX group");
 		gtk_widget_add_css_class(add, "suggested-action");
 		g_signal_connect(add, "clicked", G_CALLBACK(on_add_rxg), st);
 		gtk_box_append(GTK_BOX(toolbar), add);
+		up = gtk_button_new_with_label("Move up");
+		down = gtk_button_new_with_label("Move down");
+		hint = gtk_label_new("or drag rows");
+		g_signal_connect(up, "clicked", G_CALLBACK(on_rxg_move_up), st);
+		g_signal_connect(down, "clicked", G_CALLBACK(on_rxg_move_down), st);
+		gtk_box_append(GTK_BOX(toolbar), up);
+		gtk_box_append(GTK_BOX(toolbar), down);
+		gtk_widget_add_css_class(hint, "dim-label");
+		gtk_box_append(GTK_BOX(toolbar), hint);
 	}
 	{
 		char summary[48];
@@ -527,6 +706,8 @@ void cps_gtk_rx_groups_reload(AppState *st)
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
 	g_object_set_data(G_OBJECT(st->rx_groups_host), "rxg-list", list);
+	if (st->session->backend->put_rx_group)
+		rxg_list_enable_drop(list, st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
 
@@ -568,6 +749,8 @@ void cps_gtk_rx_groups_reload(AppState *st)
 			gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
 						  cps_gtk_table_row(cols, cells, ncols, 0));
 			g_object_set_data_full(G_OBJECT(row), "rx-group", copy, g_free);
+			if (st->session->backend->put_rx_group)
+				rxg_row_enable_drag(row);
 			gtk_list_box_append(GTK_LIST_BOX(list), row);
 		}
 	}
