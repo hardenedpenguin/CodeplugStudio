@@ -39,8 +39,13 @@ OPENGD77_SRCS = backends/opengd77/backend.c \
 	backends/opengd77/image.c \
 	backends/opengd77/codeplug.c \
 	backends/opengd77/util.c
+DM32UV_SRCS = backends/dm32uv/backend.c \
+	backends/dm32uv/protocol.c \
+	backends/dm32uv/image.c \
+	backends/dm32uv/codeplug.c \
+	backends/dm32uv/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
-	$(OPENGD77_SRCS)
+	$(OPENGD77_SRCS) $(DM32UV_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -77,6 +82,7 @@ backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
 backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
 backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
 backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
+backends/dm32uv/%.o: CPPFLAGS += -Ibackends/dm32uv/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c

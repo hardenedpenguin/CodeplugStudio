@@ -12,6 +12,7 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <sys/ioctl.h>
 #include <sys/select.h>
 
 static int read_sysfs_hex(const char *path, unsigned *out)
@@ -163,6 +164,21 @@ void cps_serial_flush(int fd)
 {
 	if (fd >= 0)
 		tcflush(fd, TCIOFLUSH);
+}
+
+int cps_serial_set_dtr(int fd, int on)
+{
+	int status;
+
+	if (fd < 0)
+		return -1;
+	if (ioctl(fd, TIOCMGET, &status) != 0)
+		return -1;
+	if (on)
+		status |= TIOCM_DTR;
+	else
+		status &= ~TIOCM_DTR;
+	return ioctl(fd, TIOCMSET, &status) == 0 ? 0 : -1;
 }
 
 int cps_serial_write_all(int fd, const void *buf, size_t len)
