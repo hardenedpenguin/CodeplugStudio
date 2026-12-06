@@ -2,11 +2,11 @@
 Type=Application
 Name=Codeplug Studio
 GenericName=Radio Codeplug Programmer
-Comment=Program Anytone, nicFW, and other supported ham radios
+Comment=Program TYT, RadioFoundry, OpenGD77, Anytone, nicFW, and other supported ham radios
 Exec=codeplug-studio ui
 Icon=codeplug-studio
 Terminal=false
 Categories=HamRadio;Utility;
-Keywords=dmr;anytone;nicfw;codeplug;cps;ham;radio;
+Keywords=dmr;tyt;radiofoundry;opengd77;openuv380;anytone;nicfw;radioddity;openrtx;codeplug;cps;ham;radio;uv380;uv390;
 StartupNotify=true
 StartupWMClass=io.github.hardenedpenguin.CodeplugStudio

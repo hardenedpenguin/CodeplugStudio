@@ -21,7 +21,8 @@
        ┌───────────┼───────────┬──────────┐
        ▼           ▼           ▼          ▼
   anytone       nicfw         tyt    radioddity
-  opengd77      dm32uv        gd73   dr1801uv
+  opengd77   radiofoundry   dm32uv    gd73
+  dr1801uv     openrtx
 ```
 
 Contract: [`common/include/cps_backend.h`](../common/include/cps_backend.h).

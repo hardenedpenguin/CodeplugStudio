@@ -496,7 +496,7 @@ static void do_open_path(AppState *st, const char *path)
 {
 	const char *bid = backend_for_path(path);
 	if (!bid) {
-		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, .tytcp, .rdt, .rdcp, .ogdcp, .d32cp, .g73cp, .d18cp, .rtxc, or .orxcp)");
+		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, .tytcp, .rdt, .rdcp, .ogdcp, .rfcp, .d32cp, .g73cp, .d18cp, .rtxc, or .orxcp)");
 		return;
 	}
 	if (session_open_offline(st, bid) != 0) {
@@ -559,6 +559,7 @@ static void action_open(GSimpleAction *a, GVariant *p, gpointer data)
 	gtk_file_filter_add_pattern(filt, "*.rdt");
 	gtk_file_filter_add_pattern(filt, "*.rdcp");
 	gtk_file_filter_add_pattern(filt, "*.ogdcp");
+	gtk_file_filter_add_pattern(filt, "*.rfcp");
 	gtk_file_filter_add_pattern(filt, "*.d32cp");
 	gtk_file_filter_add_pattern(filt, "*.g73cp");
 	gtk_file_filter_add_pattern(filt, "*.d18cp");
