@@ -355,38 +355,121 @@ int orx_get_zone(const struct orx_image *img, int number, struct cps_zone *out)
 int orx_put_zone(struct orx_image *img, const struct cps_zone *in)
 {
 	uint16_t ct, ch, bk;
-	size_t boff, doff;
-	uint32_t off;
-	uint8_t *hdr;
-	uint16_t nch;
+	size_t prefix;
+	uint16_t new_bk;
+	int target;
+	int nch_in;
+	size_t banks_bytes = 0;
+	uint8_t *bank_blob = NULL;
+	uint32_t *offsets = NULL;
+	uint8_t *out = NULL;
+	size_t out_sz;
+	size_t w;
 
-	(void)img;
-	if (!in || in->number < 1)
+	if (!img || !in || in->number < 1 || !orx_image_valid(img))
 		return -1;
 	if (hdr_counts(img, &ct, &ch, &bk) != 0)
 		return -1;
-	if ((uint16_t)(in->number - 1) >= bk)
+
+	target = in->number - 1;
+	nch_in = in->nchannels;
+	if (nch_in < 0)
+		nch_in = 0;
+	if (nch_in > CPS_MAX_ZONE_CHANNELS)
+		nch_in = CPS_MAX_ZONE_CHANNELS;
+
+	/* Allow appending one new bank at the end. */
+	if (target > (int)bk)
 		return -1;
-	boff = bank_offsets_off(ct, ch);
-	doff = banks_data_off(ct, ch, bk);
-	off = orx_u32_le(img->data + boff + (size_t)(in->number - 1) * 4);
-	if (doff + off + 34 > img->size)
+	new_bk = (target == (int)bk) ? (uint16_t)(bk + 1) : bk;
+
+	offsets = calloc(new_bk ? new_bk : 1, sizeof(uint32_t));
+	if (!offsets)
 		return -1;
-	hdr = img->data + doff + off;
-	orx_write_str(hdr, ORX_STR_SIZE, in->name);
-	nch = orx_u16_le(hdr + ORX_STR_SIZE);
-	/* Only rewrite membership up to the existing bank capacity. */
-	{
-		int limit = in->nchannels;
-		if (limit > (int)nch)
-			limit = (int)nch;
-		if (limit > CPS_MAX_ZONE_CHANNELS)
-			limit = CPS_MAX_ZONE_CHANNELS;
-		orx_put_u16_le(hdr + ORX_STR_SIZE, (uint16_t)limit);
-		for (int j = 0; j < limit; j++) {
-			uint16_t cidx = in->channels[j] > 0 ? (uint16_t)(in->channels[j] - 1) : 0;
-			orx_put_u16_le(hdr + 34 + (size_t)j * 2, cidx);
+
+	/* First pass: compute packed bank sizes / offsets. */
+	for (uint16_t i = 0; i < new_bk; i++) {
+		uint16_t nch;
+		size_t need;
+
+		offsets[i] = (uint32_t)banks_bytes;
+		if ((int)i == target) {
+			nch = (uint16_t)nch_in;
+		} else if (i < bk) {
+			size_t boff = bank_offsets_off(ct, ch);
+			size_t doff = banks_data_off(ct, ch, bk);
+			uint32_t off = orx_u32_le(img->data + boff + (size_t)i * 4);
+			const uint8_t *hdr;
+
+			if (doff + off + 34 > img->size) {
+				free(offsets);
+				return -1;
+			}
+			hdr = img->data + doff + off;
+			nch = orx_u16_le(hdr + ORX_STR_SIZE);
+		} else {
+			nch = 0;
 		}
+		need = 34 + (size_t)nch * 2;
+		banks_bytes += need;
+	}
+
+	bank_blob = calloc(1, banks_bytes ? banks_bytes : 1);
+	if (!bank_blob) {
+		free(offsets);
+		return -1;
+	}
+
+	/* Second pass: write packed banks. */
+	for (uint16_t i = 0; i < new_bk; i++) {
+		uint8_t *dst = bank_blob + offsets[i];
+		uint16_t nch;
+
+		if ((int)i == target) {
+			nch = (uint16_t)nch_in;
+			orx_write_str(dst, ORX_STR_SIZE, in->name);
+			orx_put_u16_le(dst + ORX_STR_SIZE, nch);
+			for (int j = 0; j < (int)nch; j++) {
+				uint16_t cidx =
+					in->channels[j] > 0 ? (uint16_t)(in->channels[j] - 1) : 0;
+				orx_put_u16_le(dst + 34 + (size_t)j * 2, cidx);
+			}
+		} else {
+			size_t boff = bank_offsets_off(ct, ch);
+			size_t doff = banks_data_off(ct, ch, bk);
+			uint32_t off = orx_u32_le(img->data + boff + (size_t)i * 4);
+			const uint8_t *hdr = img->data + doff + off;
+			size_t need;
+
+			nch = orx_u16_le(hdr + ORX_STR_SIZE);
+			need = 34 + (size_t)nch * 2;
+			memcpy(dst, hdr, need);
+		}
+	}
+
+	prefix = channels_off(ct) + (size_t)ch * ORX_CHANNEL_SIZE;
+	out_sz = prefix + (size_t)new_bk * 4 + banks_bytes;
+	out = malloc(out_sz);
+	if (!out) {
+		free(bank_blob);
+		free(offsets);
+		return -1;
+	}
+	memcpy(out, img->data, prefix);
+	orx_put_u16_le(out + 86, new_bk);
+	w = prefix;
+	for (uint16_t i = 0; i < new_bk; i++) {
+		orx_put_u32_le(out + w, offsets[i]);
+		w += 4;
+	}
+	if (banks_bytes)
+		memcpy(out + w, bank_blob, banks_bytes);
+
+	free(bank_blob);
+	free(offsets);
+	if (orx_image_adopt(img, out, out_sz) != 0) {
+		free(out);
+		return -1;
 	}
 	return 0;
 }

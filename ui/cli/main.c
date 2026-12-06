@@ -15,8 +15,8 @@ static void usage(const char *argv0)
 		"Usage:\n"
 		"  %s backends                         List radio backends\n"
 		"  %s detect                           Probe USB ports per backend\n"
-		"  %s dump -o FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,d32cp,g73cp,d18cp,rtxc} [-d DEV] [-b BACKEND] [--no-contacts]\n"
-		"  %s restore -i FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,d32cp,g73cp,d18cp,rtxc} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
+		"  %s dump -o FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,d32cp,g73cp,d18cp,rtxc,orxcp} [-d DEV] [-b BACKEND] [--no-contacts]\n"
+		"  %s restore -i FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,d32cp,g73cp,d18cp,rtxc,orxcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
 		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
 		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
 		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
@@ -25,7 +25,8 @@ static void usage(const char *argv0)
 		"  %s help                             This help\n\n"
 		"File extension picks the backend when -b is omitted "
 		"(.h3cp→nicfw, .atcp→anytone, .tytcp/.rdt→tyt, .rdcp→radioddity, "
-		".ogdcp→opengd77, .d32cp→dm32uv, .g73cp→gd73, .d18cp→dr1801uv, .rtxc→openrtx).\n"
+		".ogdcp→opengd77, .d32cp→dm32uv, .g73cp→gd73, .d18cp→dr1801uv,\n"
+		".rtxc/.orxcp→openrtx).\n"
 		"--no-contacts skips the digital contact DB on AnyTone read/write "
 		"(faster; leaves radio contacts unchanged on write).\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
@@ -57,6 +58,8 @@ static const char *backend_for_path(const char *path)
 	if (n >= 6 && strcasecmp(path + n - 6, ".d18cp") == 0)
 		return "dr1801uv";
 	if (n >= 5 && strcasecmp(path + n - 5, ".rtxc") == 0)
+		return "openrtx";
+	if (n >= 6 && strcasecmp(path + n - 6, ".orxcp") == 0)
 		return "openrtx";
 	return NULL;
 }

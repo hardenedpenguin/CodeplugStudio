@@ -40,6 +40,18 @@ int orx_image_set(struct orx_image *img, const uint8_t *data, size_t size)
 	return 0;
 }
 
+int orx_image_adopt(struct orx_image *img, uint8_t *data, size_t size)
+{
+	if (!img || !data || size == 0)
+		return -1;
+	free(img->data);
+	img->data = data;
+	img->size = size;
+	img->cap = size;
+	img->have = 1;
+	return 0;
+}
+
 int orx_image_load_file(struct orx_image *img, const char *path)
 {
 	FILE *f;

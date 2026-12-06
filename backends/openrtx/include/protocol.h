@@ -46,4 +46,16 @@ int orx_fmp_flash(int fd, unsigned mem_index, const uint8_t *data, size_t size,
 				   const char *msg, void *ud),
 		  void *ud);
 
+/* Filesystem FMP (when the radio exposes a FS). Paths max 128 chars. */
+int orx_fmp_list(int fd, const char *path, char *names_out, size_t names_cap,
+		 size_t *n_out);
+int orx_fmp_read_file(int fd, const char *path, uint8_t **data_out, size_t *size_out,
+		      void (*progress)(unsigned long done, unsigned long total,
+				       const char *msg, void *ud),
+		      void *ud);
+int orx_fmp_write_file(int fd, const char *path, const uint8_t *data, size_t size,
+		       void (*progress)(unsigned long done, unsigned long total,
+					const char *msg, void *ud),
+		       void *ud);
+
 #endif

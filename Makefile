@@ -58,6 +58,7 @@ OPENRTX_SRCS = backends/openrtx/backend.c \
 	backends/openrtx/protocol.c \
 	backends/openrtx/image.c \
 	backends/openrtx/codeplug.c \
+	backends/openrtx/backup.c \
 	backends/openrtx/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
 	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) $(DR1801UV_SRCS) $(OPENRTX_SRCS)

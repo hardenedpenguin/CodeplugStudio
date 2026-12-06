@@ -194,6 +194,8 @@ static const char *backend_for_path(const char *path)
 		return "dr1801uv";
 	if (n >= 5 && strcasecmp(path + n - 5, ".rtxc") == 0)
 		return "openrtx";
+	if (n >= 6 && strcasecmp(path + n - 6, ".orxcp") == 0)
+		return "openrtx";
 	if (n >= 5 && strcasecmp(path + n - 5, ".json") == 0)
 		return "nicfw";
 	return NULL;
@@ -492,7 +494,7 @@ static void do_open_path(AppState *st, const char *path)
 {
 	const char *bid = backend_for_path(path);
 	if (!bid) {
-		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, .tytcp, .rdt, .rdcp, .ogdcp, .d32cp, .g73cp, .d18cp, or .rtxc)");
+		cps_gtk_toast(st, "Unknown file type (use .h3cp, .atcp, .tytcp, .rdt, .rdcp, .ogdcp, .d32cp, .g73cp, .d18cp, .rtxc, or .orxcp)");
 		return;
 	}
 	if (session_open_offline(st, bid) != 0) {
@@ -559,6 +561,7 @@ static void action_open(GSimpleAction *a, GVariant *p, gpointer data)
 	gtk_file_filter_add_pattern(filt, "*.g73cp");
 	gtk_file_filter_add_pattern(filt, "*.d18cp");
 	gtk_file_filter_add_pattern(filt, "*.rtxc");
+	gtk_file_filter_add_pattern(filt, "*.orxcp");
 	gtk_file_filter_add_pattern(filt, "*.json");
 	gtk_file_dialog_set_default_filter(dlg, filt);
 	gtk_file_dialog_open(dlg, GTK_WINDOW(st->win), NULL, on_open_finish, st);

@@ -17,7 +17,7 @@ reference).
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
-| `openrtx` | OpenRTX firmware (rtxlink) | USB CDC serial `0483:5740` @ 115200 | `.rtxc` / NVM dump | Channels, contacts, zones (OBCF); CAT identify; FMP mem0 dump/flash |
+| `openrtx` | OpenRTX firmware (rtxlink) | USB CDC serial `0483:5740` @ 115200 | `.rtxc` / `.orxcp` | Channels, contacts, zones (OBCF); CAT identify; multi-mem dump/flash; FS `.rtxc` read/write |
 
 udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
@@ -75,17 +75,18 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
 ### OpenRTX
 
-- rtxlink over SLIP: CAT identify (`IN`), FTM, FMP meminfo/dump/flash, DAT
-  block transfer (not classic XMODEM). Flash dump is raw NVM; structured
-  editors require an OBCF `.rtxc` (OpenRTX Binary CPS Format).
-- Channel/contact/bank layouts follow `openrtx/include/core/cps.h` (fixed-size
-  `channel_t` / `contact_t`). Zone put only rewrites membership within the
-  existing bank slot capacity.
+- rtxlink over SLIP: CAT identify (`IN`), FTM, FMP meminfo/dump/flash plus
+  filesystem list/read/write, DAT block transfer (not classic XMODEM).
+- Read dumps **all** memories into an `.orxcp` archive; Write restores matching
+  sizes. Structured editors use OBCF `.rtxc` (also pulled from FS paths like
+  `/codeplug.rtxc` when present, or extracted if an NVM blob starts with RTXC).
+- Channel/contact/bank layouts follow `openrtx/include/core/cps.h`. Zone put
+  rebuilds the packed bank section (grow/shrink membership; append one new bank).
 - After FTM the radio must be power-cycled to resume normal operation.
 
 ## Not covered yet
 
-- OpenRTX multi-memory backup UI / filesystem FMP Read-Write of `.rtxc` paths
+- OpenRTX channel/contact slot append beyond current header counts
 - Bitfield / unit-aware optional widgets (enums use label dropdowns via
   `__meta`; roaming channel/zone banks have master-detail + dual-list)
 

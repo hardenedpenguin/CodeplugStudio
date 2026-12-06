@@ -16,6 +16,8 @@ struct orx_image {
 void orx_image_init(struct orx_image *img);
 void orx_image_clear(struct orx_image *img);
 int orx_image_set(struct orx_image *img, const uint8_t *data, size_t size);
+/* Take ownership of malloc'd buffer (no copy). */
+int orx_image_adopt(struct orx_image *img, uint8_t *data, size_t size);
 int orx_image_load_file(struct orx_image *img, const char *path);
 int orx_image_save_file(const struct orx_image *img, const char *path);
 int orx_image_make_empty(struct orx_image *img);
