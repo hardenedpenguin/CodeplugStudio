@@ -17,3 +17,5 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0094", MODE="0660"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="23a3", MODE="0660", GROUP="dialout", TAG+="uaccess"
 # Radioddity GD-73 (C7000 USB bulk)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="1206", ATTRS{idProduct}=="0227", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# OpenRTX runtime USB CDC (STM32 VCP @ 115200 rtxlink)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", MODE="0660", GROUP="dialout", TAG+="uaccess"

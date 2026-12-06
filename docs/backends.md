@@ -17,6 +17,7 @@ reference).
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
+| `openrtx` | OpenRTX firmware (rtxlink) | USB CDC serial `0483:5740` @ 115200 | `.rtxc` / NVM dump | Channels, contacts, zones (OBCF); CAT identify; FMP mem0 dump/flash |
 
 udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
@@ -72,9 +73,19 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   Shares cable VID/PID `067b:23a3` with DR-1801UV; Identify (`PSEARCH` vs
   `BF1801`).
 
+### OpenRTX
+
+- rtxlink over SLIP: CAT identify (`IN`), FTM, FMP meminfo/dump/flash, DAT
+  block transfer (not classic XMODEM). Flash dump is raw NVM; structured
+  editors require an OBCF `.rtxc` (OpenRTX Binary CPS Format).
+- Channel/contact/bank layouts follow `openrtx/include/core/cps.h` (fixed-size
+  `channel_t` / `contact_t`). Zone put only rewrites membership within the
+  existing bank slot capacity.
+- After FTM the radio must be power-cycled to resume normal operation.
+
 ## Not covered yet
 
-- OpenRTX (SLIP/XMODEM)
+- OpenRTX multi-memory backup UI / filesystem FMP Read-Write of `.rtxc` paths
 - Bitfield / unit-aware optional widgets (enums use label dropdowns via
   `__meta`; roaming channel/zone banks have master-detail + dual-list)
 

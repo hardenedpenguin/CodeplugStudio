@@ -54,8 +54,13 @@ DR1801UV_SRCS = backends/dr1801uv/backend.c \
 	backends/dr1801uv/image.c \
 	backends/dr1801uv/codeplug.c \
 	backends/dr1801uv/util.c
+OPENRTX_SRCS = backends/openrtx/backend.c \
+	backends/openrtx/protocol.c \
+	backends/openrtx/image.c \
+	backends/openrtx/codeplug.c \
+	backends/openrtx/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
-	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) $(DR1801UV_SRCS)
+	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) $(DR1801UV_SRCS) $(OPENRTX_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -95,6 +100,7 @@ backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
 backends/dm32uv/%.o: CPPFLAGS += -Ibackends/dm32uv/include
 backends/gd73/%.o: CPPFLAGS += -Ibackends/gd73/include
 backends/dr1801uv/%.o: CPPFLAGS += -Ibackends/dr1801uv/include
+backends/openrtx/%.o: CPPFLAGS += -Ibackends/openrtx/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c

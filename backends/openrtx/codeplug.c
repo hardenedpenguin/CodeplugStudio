@@ -1,0 +1,392 @@
+#include "codeplug.h"
+#include "util.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* ANSI/TIA CTCSS tones in 0.1 Hz — index matches OpenRTX CTCSSfreq. */
+static const uint16_t ctcss_tenths[] = {
+	670,  693,  719,  744,  770,  797,  825,  854,  885,  915,  948,  974,
+	1000, 1035, 1072, 1109, 1148, 1188, 1230, 1273, 1318, 1365, 1413, 1462,
+	1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862,
+	1899, 1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418,
+	2503, 2541,
+};
+
+static uint16_t tone_from_fm_byte(uint8_t v)
+{
+	int idx = v & 0x7f;
+	if (!(v & 0x80) || idx >= (int)(sizeof(ctcss_tenths) / sizeof(ctcss_tenths[0])))
+		return 0;
+	return ctcss_tenths[idx];
+}
+
+static uint8_t fm_byte_from_tone(uint16_t tenths)
+{
+	if (tenths == 0)
+		return 0;
+	for (size_t i = 0; i < sizeof(ctcss_tenths) / sizeof(ctcss_tenths[0]); i++) {
+		if (ctcss_tenths[i] == tenths)
+			return (uint8_t)(0x80 | (unsigned)i);
+	}
+	return 0;
+}
+
+static int hdr_counts(const struct orx_image *img, uint16_t *ct, uint16_t *ch,
+		      uint16_t *bk)
+{
+	if (!orx_image_valid(img))
+		return -1;
+	*ct = orx_u16_le(img->data + 82);
+	*ch = orx_u16_le(img->data + 84);
+	*bk = orx_u16_le(img->data + 86);
+	return 0;
+}
+
+static size_t contacts_off(void)
+{
+	return ORX_HDR_SIZE;
+}
+
+static size_t channels_off(uint16_t ct)
+{
+	return ORX_HDR_SIZE + (size_t)ct * ORX_CONTACT_SIZE;
+}
+
+static size_t bank_offsets_off(uint16_t ct, uint16_t ch)
+{
+	return channels_off(ct) + (size_t)ch * ORX_CHANNEL_SIZE;
+}
+
+static size_t banks_data_off(uint16_t ct, uint16_t ch, uint16_t bk)
+{
+	return bank_offsets_off(ct, ch) + (size_t)bk * 4;
+}
+
+int orx_image_valid(const struct orx_image *img)
+{
+	uint16_t ct, ch, bk;
+	size_t need;
+
+	if (!img || !img->have || !img->data || img->size < ORX_HDR_SIZE)
+		return 0;
+	if (orx_u64_le(img->data) != ORX_MAGIC)
+		return 0;
+	ct = orx_u16_le(img->data + 82);
+	ch = orx_u16_le(img->data + 84);
+	bk = orx_u16_le(img->data + 86);
+	need = banks_data_off(ct, ch, bk);
+	if (img->size < need)
+		return 0;
+	return 1;
+}
+
+static const uint8_t *channel_ptr(const struct orx_image *img, int index)
+{
+	uint16_t ct, ch, bk;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return NULL;
+	if (index < 0 || (uint16_t)index >= ch)
+		return NULL;
+	return img->data + channels_off(ct) + (size_t)index * ORX_CHANNEL_SIZE;
+}
+
+static uint8_t *channel_ptr_mut(struct orx_image *img, int index)
+{
+	return (uint8_t *)channel_ptr(img, index);
+}
+
+static const uint8_t *contact_ptr(const struct orx_image *img, int index)
+{
+	uint16_t ct, ch, bk;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return NULL;
+	if (index < 0 || (uint16_t)index >= ct)
+		return NULL;
+	return img->data + contacts_off() + (size_t)index * ORX_CONTACT_SIZE;
+}
+
+static uint8_t *contact_ptr_mut(struct orx_image *img, int index)
+{
+	return (uint8_t *)contact_ptr(img, index);
+}
+
+static void decode_channel(const uint8_t *raw, int number, struct cps_channel *out)
+{
+	uint8_t mode, traits;
+	uint32_t power_mw;
+
+	memset(out, 0, sizeof(*out));
+	out->number = number;
+	mode = raw[0];
+	traits = raw[1];
+	power_mw = orx_u32_le(raw + 2);
+	out->rx_hz = orx_u32_le(raw + 6);
+	out->tx_hz = orx_u32_le(raw + 10);
+	out->scan_list = raw[14];
+	out->rx_group = raw[15];
+	orx_read_str(raw + 16, ORX_STR_SIZE, out->name, sizeof(out->name));
+	out->rx_only = (traits >> 2) & 1;
+	out->bandwidth = traits & 0x3;
+	/* Map mW → coarse 0/1/2 power levels for the shared UI. */
+	if (power_mw >= 4000)
+		out->tx_power = 2;
+	else if (power_mw >= 1000)
+		out->tx_power = 1;
+	else
+		out->tx_power = 0;
+	out->modulation = mode; /* FM/DMR/M17 as backend-defined */
+	out->empty = out->name[0] == '\0' && out->rx_hz == 0;
+
+	if (mode == ORX_MODE_FM) {
+		const uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
+		out->rx_tone = tone_from_fm_byte(info[0]);
+		out->tx_tone = tone_from_fm_byte(info[1]);
+	} else if (mode == ORX_MODE_DMR) {
+		const uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
+		out->color_code = info[0] & 0x0f; /* RX CC in low nibble */
+		out->timeslot = info[1] ? info[1] : 1;
+		out->contact = (int)orx_u16_le(info + 2); /* 0-based index → store as-is; UI 1-based later */
+		if (out->contact >= 0)
+			out->contact += 1; /* expose 1-based */
+	}
+}
+
+static void encode_channel_common(uint8_t *raw, const struct cps_channel *in)
+{
+	uint8_t traits;
+	uint32_t power_mw;
+
+	memset(raw, 0, ORX_CHANNEL_SIZE);
+	raw[0] = (uint8_t)(in->modulation >= ORX_MODE_FM && in->modulation <= ORX_MODE_M17
+				   ? in->modulation
+				   : ORX_MODE_FM);
+	traits = (uint8_t)((in->bandwidth & 0x3) | ((in->rx_only ? 1 : 0) << 2));
+	raw[1] = traits;
+	if (in->tx_power >= 2)
+		power_mw = 5000;
+	else if (in->tx_power == 1)
+		power_mw = 2000;
+	else
+		power_mw = 500;
+	orx_put_u32_le(raw + 2, power_mw);
+	orx_put_u32_le(raw + 6, in->rx_hz);
+	orx_put_u32_le(raw + 10, in->tx_hz);
+	raw[14] = in->scan_list > 0 ? (uint8_t)in->scan_list : 0;
+	raw[15] = in->rx_group > 0 ? (uint8_t)in->rx_group : 0;
+	orx_write_str(raw + 16, ORX_STR_SIZE, in->name);
+	/* descr left blank; geo left zero */
+	{
+		uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
+		if (raw[0] == ORX_MODE_FM) {
+			info[0] = fm_byte_from_tone(in->rx_tone);
+			info[1] = fm_byte_from_tone(in->tx_tone);
+		} else if (raw[0] == ORX_MODE_DMR) {
+			uint8_t cc = in->color_code & 0x0f;
+			info[0] = (uint8_t)((cc << 4) | cc); /* same RX/TX CC */
+			info[1] = in->timeslot == 2 ? 2 : 1;
+			orx_put_u16_le(info + 2,
+				       in->contact > 0 ? (uint16_t)(in->contact - 1) : 0);
+		}
+	}
+}
+
+int orx_list_channels(const struct orx_image *img, struct cps_channel *out, size_t cap)
+{
+	uint16_t ct, ch, bk;
+	size_t n = 0;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0 || !out)
+		return -1;
+	for (uint16_t i = 0; i < ch && n < cap; i++) {
+		const uint8_t *raw = channel_ptr(img, (int)i);
+		if (!raw)
+			break;
+		decode_channel(raw, (int)i + 1, &out[n]);
+		if (!out[n].empty)
+			n++;
+	}
+	return (int)n;
+}
+
+int orx_get_channel(const struct orx_image *img, int number, struct cps_channel *out)
+{
+	const uint8_t *raw;
+
+	if (!out || number < 1)
+		return -1;
+	raw = channel_ptr(img, number - 1);
+	if (!raw)
+		return -1;
+	decode_channel(raw, number, out);
+	return 0;
+}
+
+int orx_put_channel(struct orx_image *img, const struct cps_channel *in)
+{
+	uint8_t *raw;
+
+	if (!in || in->number < 1)
+		return -1;
+	raw = channel_ptr_mut(img, in->number - 1);
+	if (!raw)
+		return -1;
+	encode_channel_common(raw, in);
+	return 0;
+}
+
+int orx_list_contacts(const struct orx_image *img, struct cps_contact *out, size_t cap)
+{
+	uint16_t ct, ch, bk;
+	size_t n = 0;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0 || !out)
+		return -1;
+	for (uint16_t i = 0; i < ct && n < cap; i++) {
+		const uint8_t *raw = contact_ptr(img, (int)i);
+		uint8_t mode;
+
+		if (!raw)
+			break;
+		memset(&out[n], 0, sizeof(out[n]));
+		out[n].number = (int)i + 1;
+		orx_read_str(raw, ORX_STR_SIZE, out[n].name, sizeof(out[n].name));
+		mode = raw[ORX_STR_SIZE];
+		if (mode == ORX_MODE_DMR) {
+			out[n].id = orx_u32_le(raw + ORX_STR_SIZE + 1);
+			out[n].type = raw[ORX_STR_SIZE + 1 + 4] & 0x3;
+			if (out[n].type == 0)
+				out[n].type = 1; /* GROUP → cps group */
+			else if (out[n].type == 1)
+				out[n].type = 0; /* PRIVATE → cps private */
+			/* ALL(2) stays 2 */
+		}
+		if (out[n].name[0] || out[n].id)
+			n++;
+	}
+	return (int)n;
+}
+
+int orx_put_contact(struct orx_image *img, const struct cps_contact *in)
+{
+	uint8_t *raw;
+	uint8_t ctype;
+
+	if (!in || in->number < 1)
+		return -1;
+	raw = contact_ptr_mut(img, in->number - 1);
+	if (!raw)
+		return -1;
+	memset(raw, 0, ORX_CONTACT_SIZE);
+	orx_write_str(raw, ORX_STR_SIZE, in->name);
+	raw[ORX_STR_SIZE] = ORX_MODE_DMR;
+	orx_put_u32_le(raw + ORX_STR_SIZE + 1, in->id);
+	if (in->type == 0)
+		ctype = 1; /* private */
+	else if (in->type == 1)
+		ctype = 0; /* group */
+	else
+		ctype = 2; /* all */
+	raw[ORX_STR_SIZE + 1 + 4] = ctype;
+	return 0;
+}
+
+int orx_list_zones(const struct orx_image *img, struct cps_zone *out, size_t cap)
+{
+	uint16_t ct, ch, bk;
+	size_t n = 0;
+	size_t boff, doff;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0 || !out)
+		return -1;
+	boff = bank_offsets_off(ct, ch);
+	doff = banks_data_off(ct, ch, bk);
+	for (uint16_t i = 0; i < bk && n < cap; i++) {
+		uint32_t off = orx_u32_le(img->data + boff + (size_t)i * 4);
+		const uint8_t *hdr;
+		uint16_t nch;
+		size_t base;
+
+		memset(&out[n], 0, sizeof(out[n]));
+		out[n].number = (int)i + 1;
+		if (doff + off + 34 > img->size)
+			continue;
+		base = doff + off;
+		hdr = img->data + base;
+		orx_read_str(hdr, ORX_STR_SIZE, out[n].name, sizeof(out[n].name));
+		nch = orx_u16_le(hdr + ORX_STR_SIZE);
+		out[n].nchannels = 0;
+		for (uint16_t j = 0; j < nch && out[n].nchannels < CPS_MAX_ZONE_CHANNELS;
+		     j++) {
+			size_t ioff = base + 34 + (size_t)j * 2;
+			uint16_t cidx;
+
+			if (ioff + 2 > img->size)
+				break;
+			cidx = orx_u16_le(img->data + ioff);
+			/* OpenRTX stores channel indices; expose 1-based. */
+			out[n].channels[out[n].nchannels++] = (int)cidx + 1;
+		}
+		if (out[n].name[0] || out[n].nchannels > 0)
+			n++;
+	}
+	return (int)n;
+}
+
+int orx_get_zone(const struct orx_image *img, int number, struct cps_zone *out)
+{
+	struct cps_zone tmp[64];
+	int n;
+
+	if (!out || number < 1)
+		return -1;
+	n = orx_list_zones(img, tmp, 64);
+	for (int i = 0; i < n; i++) {
+		if (tmp[i].number == number) {
+			*out = tmp[i];
+			return 0;
+		}
+	}
+	return -1;
+}
+
+int orx_put_zone(struct orx_image *img, const struct cps_zone *in)
+{
+	uint16_t ct, ch, bk;
+	size_t boff, doff;
+	uint32_t off;
+	uint8_t *hdr;
+	uint16_t nch;
+
+	(void)img;
+	if (!in || in->number < 1)
+		return -1;
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return -1;
+	if ((uint16_t)(in->number - 1) >= bk)
+		return -1;
+	boff = bank_offsets_off(ct, ch);
+	doff = banks_data_off(ct, ch, bk);
+	off = orx_u32_le(img->data + boff + (size_t)(in->number - 1) * 4);
+	if (doff + off + 34 > img->size)
+		return -1;
+	hdr = img->data + doff + off;
+	orx_write_str(hdr, ORX_STR_SIZE, in->name);
+	nch = orx_u16_le(hdr + ORX_STR_SIZE);
+	/* Only rewrite membership up to the existing bank capacity. */
+	{
+		int limit = in->nchannels;
+		if (limit > (int)nch)
+			limit = (int)nch;
+		if (limit > CPS_MAX_ZONE_CHANNELS)
+			limit = CPS_MAX_ZONE_CHANNELS;
+		orx_put_u16_le(hdr + ORX_STR_SIZE, (uint16_t)limit);
+		for (int j = 0; j < limit; j++) {
+			uint16_t cidx = in->channels[j] > 0 ? (uint16_t)(in->channels[j] - 1) : 0;
+			orx_put_u16_le(hdr + 34 + (size_t)j * 2, cidx);
+		}
+	}
+	return 0;
+}
