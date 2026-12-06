@@ -60,14 +60,14 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **GD-73 contacts / zones / scan / RX groups** — dense count-prefixed banks, Unicode names
 - [x] **Baofeng DR-1801UV** — Auctus A6 serial (067b:23a3, shared cable ID with DM-32; identify via `BF1801`), `.d18cp` dump/restore, channels
 - [x] **DR-1801UV contacts / zones / scan / RX groups** — qdmr layouts; linked-list contacts
-- [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map; optional JSON still shared with D878
+- [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map
+- [x] **Dedicated D868 / D6X2 optional-settings JSON** — `d868uve.json` / `d6x2uv.json` / `d6x2uv2.json` (GS/APRS/extension/AES·ARC4 layouts from qdmr)
 
 ## Next (in order)
 
-1. [ ] Dedicated D868 / D6X2 optional-settings JSON (stop reusing d878uv_v4.00.json)
-2. [ ] TYT menu / button settings blocks
-3. [ ] Master-detail for contacts / scan / RX groups / radio IDs
-4. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+1. [ ] TYT menu / button settings blocks
+2. [ ] Master-detail for contacts / scan / RX groups / radio IDs
+3. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
 
 ## Radio roadmap notes
 
@@ -88,7 +88,6 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- Dedicated D868 / D6X2 optional-settings JSON (memmaps done; JSON still D878 reuse)
 - OpenRTX backend
 
 ## How to verify right now

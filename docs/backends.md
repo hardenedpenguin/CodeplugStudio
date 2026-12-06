@@ -26,7 +26,9 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
 - Dedicated dump memmaps for D878UV, D868UVE, D6X2UV, D6X2UV2 (qdMR offsets;
   non-overlapping regions). D168UV Identify reuses the D878UV map.
-- Optional-settings JSON is still shared with D878UV v4.00 for D868/D6X2.
+- Dedicated optional-settings JSON: `d868uve.json`, `d6x2uv.json`,
+  `d6x2uv2.json` (General Settings / APRS / extension / AES·ARC4 from qdmr;
+  D168UV still uses `d878uv_v4.00.json`).
 - Selective I/O (`read_parts` / `write_parts`, `CPS_IO_*`) can skip digital
   contacts (`CPS_IO_BASIC` / CLI `--no-contacts`).
 
