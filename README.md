@@ -41,8 +41,13 @@ Full transport IDs, editor coverage, and gaps:
 From [Releases](https://github.com/hardenedpenguin/CodeplugStudio/releases):
 
 ```bash
+<<<<<<< HEAD
 wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.6/codeplug-studio_0.1.6-1_amd64.deb
 sudo apt install ./codeplug-studio_0.1.6-1_amd64.deb
+=======
+wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.7/codeplug-studio_0.1.7-1_amd64.deb
+sudo apt install ./codeplug-studio_0.1.7-1_amd64.deb
+>>>>>>> 7a6906b (docs: sync README download URLs for v0.1.7)
 ```
 
 Checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.3/SHA256SUMS).
