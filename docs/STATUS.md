@@ -131,6 +131,7 @@ _None — planned backlog is clear. Pick up polish only as real gaps appear._
 
 ## Explicitly not done
 
+- RepeaterBook nearby-repeater provider (API token); Hearham is the supported source
 - GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - OpenRTX scan-list / RX-group membership banks (OBCF has channel indices only; blocked until upstream adds list tables)
