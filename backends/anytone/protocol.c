@@ -26,10 +26,14 @@ const char *at_model_friendly(const char *model)
 		return "Anytone AT-D578UV / III";
 	if (strcmp(model, "D578UV2") == 0 || strcmp(model, "D578UVII") == 0)
 		return "Anytone AT-D578UV II";
-	if (strcmp(model, "D868UVE") == 0)
+	if (strcmp(model, "D868UV") == 0 || strcmp(model, "D868UVE") == 0)
 		return "Anytone AT-D868UVE";
 	if (strcmp(model, "D168UV") == 0)
 		return "Anytone AT-D168UV";
+	if (strcmp(model, "D6X2UV") == 0)
+		return "BTECH DMR-6X2UV";
+	if (strcmp(model, "D6X2UV2") == 0)
+		return "BTECH DMR-6X2UV PRO";
 	return model;
 }
 

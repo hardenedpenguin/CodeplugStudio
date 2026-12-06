@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | GD-73 + DR-1801UV + D868/D168 aliases — unpushed (CodeRabbit before push) |
+| Last milestone | Dedicated D868UVE / DMR-6X2UV memmaps (pushed radios earlier) |
 
 ## Done
 
@@ -53,12 +53,12 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **BTECH DMR-6X2UV / PRO** — Identify aliases `D6X2UV`/`D6X2UV2` map onto AnyTone D878UV/D878UV2 regions
 - [x] **Radioddity GD-73** — C7000 USB bulk (1206:0227), `.g73cp` dump/restore, channel list/get/put
 - [x] **Baofeng DR-1801UV** — Auctus A6 serial (067b:23a3, shared cable ID with DM-32; identify via `BF1801`), `.d18cp` dump/restore, channels
-- [x] **D868UV / D168UV Identify aliases** — map onto D878UV regions (same interim fallback as DMR-6X2UV)
+- [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map; optional JSON still shared with D878
 
 ## Next (in order)
 
 1. [ ] Radioddity / OpenGD77 / DM-32UV / GD-73 / DR-1801UV zones / contacts / scan / RX groups
-2. [ ] Dedicated D868UV / D168UV / DMR-6X2UV schemas (vs D878UV fallback)
+2. [ ] Dedicated D868 / D6X2 optional-settings JSON (stop reusing d878uv_v4.00.json)
 3. [ ] TYT menu / button settings blocks
 4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
 5. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
@@ -82,7 +82,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- Dedicated DMR-6X2UV schema (see Next)
+- Dedicated D868 / D6X2 optional-settings JSON (memmaps done; JSON still D878 reuse)
 - OpenRTX backend
 - Radioddity / OpenGD77 / DM-32UV / GD-73 / DR-1801UV zones/contacts/scan/RX-group editors
 
