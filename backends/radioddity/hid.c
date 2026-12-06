@@ -146,12 +146,28 @@ static void read_callback(struct libusb_transfer *t)
 	}
 }
 
+/* Wait until the active interrupt transfer completes or is cancelled. */
+static void wait_transfer_done(struct rd_hid *h)
+{
+	while (h->nbytes_received == 0)
+		(void)libusb_handle_events(h->ctx);
+}
+
+static void cancel_pending_receive(struct rd_hid *h)
+{
+	if (!h->transfer)
+		return;
+	(void)libusb_cancel_transfer(h->transfer);
+	wait_transfer_done(h);
+}
+
 static int write_read(struct rd_hid *h, const unsigned char *data, unsigned length,
 		      unsigned char *reply, unsigned rlength)
 {
 	unsigned char local[42];
 	size_t nretry = 0;
 	int result;
+	int submitted;
 
 	if (!h->transfer)
 		h->transfer = libusb_alloc_transfer(0);
@@ -168,7 +184,9 @@ static int write_read(struct rd_hid *h, const unsigned char *data, unsigned leng
 
 again:
 	h->nbytes_received = 0;
-	libusb_submit_transfer(h->transfer);
+	submitted = libusb_submit_transfer(h->transfer);
+	if (submitted < 0)
+		return submitted;
 
 	result = libusb_control_transfer(
 		h->dev,
@@ -176,16 +194,20 @@ again:
 			LIBUSB_ENDPOINT_OUT,
 		0x09 /* Set_Report */, (2 /* output */ << 8) | 0, HID_INTERFACE,
 		(unsigned char *)data, (uint16_t)length, TIMEOUT_MSEC);
-	if (result < 0)
+	if (result < 0) {
+		cancel_pending_receive(h);
 		return -1;
+	}
 
 	while (h->nbytes_received == 0) {
 		result = libusb_handle_events(h->ctx);
 		if (result < 0 && result != LIBUSB_ERROR_BUSY &&
 		    result != LIBUSB_ERROR_TIMEOUT &&
 		    result != LIBUSB_ERROR_OVERFLOW &&
-		    result != LIBUSB_ERROR_INTERRUPTED)
+		    result != LIBUSB_ERROR_INTERRUPTED) {
+			cancel_pending_receive(h);
 			return result;
+		}
 	}
 
 	if (h->nbytes_received == LIBUSB_ERROR_TIMEOUT && nretry < MAX_RETRY) {

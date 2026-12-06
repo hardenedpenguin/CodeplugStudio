@@ -64,11 +64,16 @@ int rd_select_bank(struct rd_dev *dev, enum rd_bank bank)
 
 	if (!dev || !dev->hid || !dev->in_program)
 		return -1;
+	if (bank != RD_BANK_LOWER && bank != RD_BANK_UPPER)
+		return -1;
 	if (dev->current_bank == bank)
 		return 0;
 	cmd = (bank == RD_BANK_UPPER) ? CMD_CWB1 : CMD_CWB0;
-	if (rd_hid_send_recv(dev->hid, cmd, 8, &ack, 1) != 0 || ack != CMD_ACK)
+	if (rd_hid_send_recv(dev->hid, cmd, 8, &ack, 1) != 0 || ack != CMD_ACK) {
+		/* Selection may have taken effect; do not trust the cache. */
+		dev->current_bank = RD_BANK_NONE;
 		return -1;
+	}
 	dev->current_bank = bank;
 	return 0;
 }
@@ -85,13 +90,15 @@ int rd_read_blocks(struct rd_dev *dev, uint32_t addr, uint8_t *data, int nbytes)
 
 	if (!dev || !data || nbytes <= 0 || (nbytes % 32) != 0)
 		return -1;
-	if (rd_select_bank(dev, bank_for_addr(addr)) != 0)
-		return -1;
 
 	for (int n = 0; n < nbytes; n += 32) {
+		uint32_t block = addr + (uint32_t)n;
+
+		if (rd_select_bank(dev, bank_for_addr(block)) != 0)
+			return -1;
 		cmd[0] = 'R';
-		cmd[1] = (uint8_t)((addr + (uint32_t)n) >> 8);
-		cmd[2] = (uint8_t)(addr + (uint32_t)n);
+		cmd[1] = (uint8_t)(block >> 8);
+		cmd[2] = (uint8_t)block;
 		cmd[3] = 32;
 		if (rd_hid_send_recv(dev->hid, cmd, 4, reply, sizeof(reply)) != 0)
 			return -1;
@@ -109,15 +116,17 @@ int rd_write_blocks(struct rd_dev *dev, uint32_t addr, const uint8_t *data,
 
 	if (!dev || !data || nbytes <= 0 || (nbytes % 32) != 0)
 		return -1;
-	if (rd_select_bank(dev, bank_for_addr(addr)) != 0)
-		return -1;
 
 	for (int n = 0; n < nbytes; n += 32) {
+		uint32_t block = addr + (uint32_t)n;
+
+		if (rd_select_bank(dev, bank_for_addr(block)) != 0)
+			return -1;
 		retries = 0;
 	retry:
 		cmd[0] = 'W';
-		cmd[1] = (uint8_t)((addr + (uint32_t)n) >> 8);
-		cmd[2] = (uint8_t)(addr + (uint32_t)n);
+		cmd[1] = (uint8_t)(block >> 8);
+		cmd[2] = (uint8_t)block;
 		cmd[3] = 32;
 		memcpy(cmd + 4, data + n, 32);
 		if (rd_hid_send_recv(dev->hid, cmd, 36, &ack, 1) != 0)

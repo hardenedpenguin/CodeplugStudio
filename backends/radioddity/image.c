@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Channel bank layout (must match codeplug.h). */
+#define RD_CH_BANK_SIZE 0x1c10u
+#define RD_CH_BANK0     0x003780u
+#define RD_CH_BANK1     0x00b1b0u
+#define RD_CH_NBANKS    8
+
 void rd_image_init(struct rd_image *img)
 {
 	memset(img, 0, sizeof(*img));
@@ -20,6 +26,15 @@ void rd_image_free(struct rd_image *img)
 	free(img->seg0);
 	free(img->seg1);
 	memset(img, 0, sizeof(*img));
+}
+
+void rd_image_steal(struct rd_image *dst, struct rd_image *src)
+{
+	if (!dst || !src)
+		return;
+	rd_image_free(dst);
+	*dst = *src;
+	memset(src, 0, sizeof(*src));
 }
 
 enum rd_model rd_model_from_id(const char *id)
@@ -38,26 +53,6 @@ void rd_model_set_name(struct rd_image *img, enum rd_model model)
 		 model == RD_MODEL_RD5R ? "RD-5R" : "GD-77");
 }
 
-int rd_image_alloc(struct rd_image *img)
-{
-	if (!img)
-		return -1;
-	if (!img->seg0) {
-		img->seg0 = malloc(RD_SEG0_SIZE);
-		if (!img->seg0)
-			return -1;
-		memset(img->seg0, 0xff, RD_SEG0_SIZE);
-	}
-	if (!img->seg1) {
-		img->seg1 = malloc(RD_SEG1_SIZE);
-		if (!img->seg1)
-			return -1;
-		memset(img->seg1, 0xff, RD_SEG1_SIZE);
-	}
-	img->have = 1;
-	return 0;
-}
-
 const uint8_t *rd_image_ptr(const struct rd_image *img, uint32_t addr,
 			    uint32_t need)
 {
@@ -73,6 +68,47 @@ const uint8_t *rd_image_ptr(const struct rd_image *img, uint32_t addr,
 uint8_t *rd_image_ptr_mut(struct rd_image *img, uint32_t addr, uint32_t need)
 {
 	return (uint8_t *)rd_image_ptr(img, addr, need);
+}
+
+static void clear_channel_bitmaps(struct rd_image *img)
+{
+	/*
+	 * Fresh alloc fills segments with 0xff. Channel bank occupancy uses
+	 * set bits, so clear each bank's 16-byte bitmask to "all empty".
+	 */
+	for (unsigned b = 0; b < RD_CH_NBANKS; b++) {
+		uint32_t addr = (b == 0) ? RD_CH_BANK0
+					 : RD_CH_BANK1 + (b - 1) * RD_CH_BANK_SIZE;
+		uint8_t *bank = rd_image_ptr_mut(img, addr, RD_CH_BANK_SIZE);
+		if (bank)
+			memset(bank, 0, 16);
+	}
+}
+
+int rd_image_alloc(struct rd_image *img)
+{
+	int fresh0 = 0, fresh1 = 0;
+
+	if (!img)
+		return -1;
+	if (!img->seg0) {
+		img->seg0 = malloc(RD_SEG0_SIZE);
+		if (!img->seg0)
+			return -1;
+		memset(img->seg0, 0xff, RD_SEG0_SIZE);
+		fresh0 = 1;
+	}
+	if (!img->seg1) {
+		img->seg1 = malloc(RD_SEG1_SIZE);
+		if (!img->seg1)
+			return -1;
+		memset(img->seg1, 0xff, RD_SEG1_SIZE);
+		fresh1 = 1;
+	}
+	img->have = 1;
+	if (fresh0 || fresh1)
+		clear_channel_bitmaps(img);
+	return 0;
 }
 
 static int write_u32(FILE *f, uint32_t v)
@@ -119,7 +155,8 @@ int rd_image_save(const struct rd_image *img, const char *path)
 		goto fail;
 	if (fwrite(img->seg1, 1, RD_SEG1_SIZE, f) != RD_SEG1_SIZE)
 		goto fail;
-	fclose(f);
+	if (fclose(f) != 0)
+		return -1;
 	return 0;
 fail:
 	fclose(f);
@@ -132,11 +169,13 @@ int rd_image_load(struct rd_image *img, const char *path)
 	char magic[4];
 	char model[32];
 	uint32_t ver, a0, s0, a1, s1;
+	struct rd_image tmp;
 
 	if (!img || !path)
 		return -1;
-	rd_image_free(img);
-	rd_image_init(img);
+
+	/* Load into a temporary image so failures leave *img unchanged. */
+	rd_image_init(&tmp);
 	f = fopen(path, "rb");
 	if (!f)
 		return -1;
@@ -147,27 +186,28 @@ int rd_image_load(struct rd_image *img, const char *path)
 	if (fread(model, 1, sizeof(model), f) != sizeof(model))
 		goto fail;
 	model[sizeof(model) - 1] = '\0';
-	memcpy(img->model_name, model, sizeof(img->model_name));
-	img->model_name[sizeof(img->model_name) - 1] = '\0';
-	img->model = (strcmp(model, "RD-5R") == 0) ? RD_MODEL_RD5R : RD_MODEL_GD77;
+	memcpy(tmp.model_name, model, sizeof(tmp.model_name));
+	tmp.model_name[sizeof(tmp.model_name) - 1] = '\0';
+	tmp.model = (strcmp(model, "RD-5R") == 0) ? RD_MODEL_RD5R : RD_MODEL_GD77;
 	if (read_u32(f, &a0) != 0 || read_u32(f, &s0) != 0)
 		goto fail;
 	if (a0 != RD_SEG0_ADDR || s0 != RD_SEG0_SIZE)
 		goto fail;
-	if (rd_image_alloc(img) != 0)
+	if (rd_image_alloc(&tmp) != 0)
 		goto fail;
-	if (fread(img->seg0, 1, RD_SEG0_SIZE, f) != RD_SEG0_SIZE)
+	if (fread(tmp.seg0, 1, RD_SEG0_SIZE, f) != RD_SEG0_SIZE)
 		goto fail;
 	if (read_u32(f, &a1) != 0 || read_u32(f, &s1) != 0)
 		goto fail;
 	if (a1 != RD_SEG1_ADDR || s1 != RD_SEG1_SIZE)
 		goto fail;
-	if (fread(img->seg1, 1, RD_SEG1_SIZE, f) != RD_SEG1_SIZE)
+	if (fread(tmp.seg1, 1, RD_SEG1_SIZE, f) != RD_SEG1_SIZE)
 		goto fail;
 	fclose(f);
+	rd_image_steal(img, &tmp);
 	return 0;
 fail:
 	fclose(f);
-	rd_image_free(img);
+	rd_image_free(&tmp);
 	return -1;
 }

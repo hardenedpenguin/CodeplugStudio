@@ -31,6 +31,8 @@ struct rd_image {
 void rd_image_init(struct rd_image *img);
 void rd_image_free(struct rd_image *img);
 int rd_image_alloc(struct rd_image *img);
+/* Move ownership of src into dst; src is left empty. */
+void rd_image_steal(struct rd_image *dst, struct rd_image *src);
 
 const uint8_t *rd_image_ptr(const struct rd_image *img, uint32_t addr,
 			    uint32_t need);

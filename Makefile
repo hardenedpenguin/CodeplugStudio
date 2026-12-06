@@ -93,8 +93,8 @@ install: $(BIN)
 			$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/codeplug-studio.png; \
 	done
 	install -d $(DESTDIR)$(PREFIX)/lib/udev/rules.d
-	install -m 644 udev/99-codeplug-studio.rules \
-		$(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
+	install -m 644 udev/69-codeplug-studio.rules \
+		$(DESTDIR)$(PREFIX)/lib/udev/rules.d/69-codeplug-studio.rules
 	install -d $(DESTDIR)$(PREFIX)/share/codeplug-studio/schema/anytone
 	install -m 644 backends/anytone/schema/*.json \
 		$(DESTDIR)$(PREFIX)/share/codeplug-studio/schema/anytone/
@@ -106,6 +106,7 @@ uninstall:
 	for s in 48 64 128 256 512; do \
 		rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/codeplug-studio.png; \
 	done
+	rm -f $(DESTDIR)$(PREFIX)/lib/udev/rules.d/69-codeplug-studio.rules
 	rm -f $(DESTDIR)$(PREFIX)/lib/udev/rules.d/99-codeplug-studio.rules
 	rm -rf $(DESTDIR)$(PREFIX)/share/codeplug-studio
 

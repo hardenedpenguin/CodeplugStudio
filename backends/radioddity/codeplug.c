@@ -154,6 +154,9 @@ int rd_cp_put_channel(struct rd_image *img, const struct cps_channel *in)
 	unsigned bank, idx;
 	uint8_t *bp;
 	uint8_t *raw;
+	struct cps_channel existing;
+	uint16_t save_rx_tone = 0, save_tx_tone = 0;
+	int had;
 
 	if (!img || !in || split_number(in->number, &bank, &idx) != 0)
 		return -1;
@@ -163,20 +166,33 @@ int rd_cp_put_channel(struct rd_image *img, const struct cps_channel *in)
 	if (!bp)
 		return -1;
 	raw = channel_raw(bp, idx);
+	had = channel_enabled(bp, idx);
 
-	if (channel_enabled(bp, idx)) {
-		struct cps_channel existing;
+	if (had) {
 		ch_from_raw(raw, in->number, &existing);
 		if (ch_fields_equal(&existing, in))
 			return 0;
+		/*
+		 * DCS is not modeled in cps_channel (decodes as 0). Preserve
+		 * raw tone words when the UI tone values are unchanged.
+		 */
+		save_rx_tone = rd_u16_le(raw + CH_OFF_RX_TONE);
+		save_tx_tone = rd_u16_le(raw + CH_OFF_TX_TONE);
 	} else {
 		memset(raw, 0xff, RD_CHANNEL_SIZE);
 		/* Sensible defaults for a newly programmed channel. */
 		raw[0x1b] = 0; /* TOT off */
 		raw[0x1d] = 0; /* admit always */
+		memset(&existing, 0, sizeof(existing));
 	}
 
 	ch_to_raw(raw, in);
+	if (had) {
+		if (existing.rx_tone == in->rx_tone)
+			rd_put_u16_le(raw + CH_OFF_RX_TONE, save_rx_tone);
+		if (existing.tx_tone == in->tx_tone)
+			rd_put_u16_le(raw + CH_OFF_TX_TONE, save_tx_tone);
+	}
 	channel_enable(bp, idx, 1);
 	return 0;
 }

@@ -32,6 +32,12 @@ static int path_is_rdcp(const char *path)
 	return n >= 5 && strcasecmp(path + n - 5, ".rdcp") == 0;
 }
 
+static void model_name_from_id(const char *id, char *out, size_t out_sz)
+{
+	enum rd_model m = rd_model_from_id(id);
+	snprintf(out, out_sz, "%s", m == RD_MODEL_RD5R ? "RD-5R" : "GD-77");
+}
+
 static int rd_probe(char *dev_out, size_t dev_out_sz)
 {
 	if (rd_hid_probe() != 0)
@@ -74,6 +80,7 @@ static int rd_open(struct cps_session **out, const char *device)
 			free(s);
 			return -1;
 		}
+		/* Empty session: seed image model from the live radio. */
 		rd_model_set_name(&priv->image,
 				  rd_model_from_id(priv->dev.model_id));
 	}
@@ -120,7 +127,7 @@ static int rd_connect(struct cps_session *s, const char *device)
 		priv->dev.hid = NULL;
 		return -1;
 	}
-	rd_model_set_name(&priv->image, rd_model_from_id(priv->dev.model_id));
+	/* Keep loaded image model; device identity lives in priv->dev. */
 	return 0;
 }
 
@@ -133,14 +140,16 @@ static int rd_identify(struct cps_session *s, struct cps_identity *id)
 	memset(id, 0, sizeof(*id));
 	snprintf(id->vendor, sizeof(id->vendor), "Radioddity");
 	snprintf(id->backend_id, sizeof(id->backend_id), "radioddity");
+
+	/* Prefer live radio model; fall back to loaded image. */
 	if (priv && priv->dev.model_id[0])
-		rd_model_set_name(&priv->image,
-				  rd_model_from_id(priv->dev.model_id));
-	if (priv && priv->image.model_name[0])
+		model_name_from_id(priv->dev.model_id, id->model, sizeof(id->model));
+	else if (priv && priv->image.have && priv->image.model_name[0])
 		snprintf(id->model, sizeof(id->model), "%s",
 			 priv->image.model_name);
 	else
 		snprintf(id->model, sizeof(id->model), "(offline)");
+
 	if (priv && priv->dev.model_id[0])
 		snprintf(id->firmware, sizeof(id->firmware), "%s",
 			 priv->dev.model_id);
@@ -150,29 +159,37 @@ static int rd_identify(struct cps_session *s, struct cps_identity *id)
 static int dump_segments(struct rd_dev *dev, struct rd_image *img,
 			 cps_progress_fn cb, void *ud)
 {
+	struct rd_image tmp;
 	uint64_t total = RD_SEG0_SIZE + RD_SEG1_SIZE;
 	uint64_t done = 0;
 
-	if (rd_image_alloc(img) != 0)
+	rd_image_init(&tmp);
+	if (rd_image_alloc(&tmp) != 0)
 		return -1;
-	rd_model_set_name(img, rd_model_from_id(dev->model_id));
+	rd_model_set_name(&tmp, rd_model_from_id(dev->model_id));
 
 	for (uint32_t off = 0; off < RD_SEG0_SIZE; off += 32) {
-		if (rd_read_blocks(dev, RD_SEG0_ADDR + off, img->seg0 + off, 32) !=
-		    0)
+		if (rd_read_blocks(dev, RD_SEG0_ADDR + off, tmp.seg0 + off, 32) !=
+		    0) {
+			rd_image_free(&tmp);
 			return -1;
+		}
 		done += 32;
 		if (cb)
 			cb((unsigned long)done, (unsigned long)total, "read", ud);
 	}
 	for (uint32_t off = 0; off < RD_SEG1_SIZE; off += 32) {
-		if (rd_read_blocks(dev, RD_SEG1_ADDR + off, img->seg1 + off, 32) !=
-		    0)
+		if (rd_read_blocks(dev, RD_SEG1_ADDR + off, tmp.seg1 + off, 32) !=
+		    0) {
+			rd_image_free(&tmp);
 			return -1;
+		}
 		done += 32;
 		if (cb)
 			cb((unsigned long)done, (unsigned long)total, "read", ud);
 	}
+
+	rd_image_steal(img, &tmp);
 	return 0;
 }
 
@@ -223,14 +240,31 @@ static int rd_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct rd_priv *priv = rd_priv(s);
 	int rc;
+	enum rd_model radio_model;
 
 	if (!priv || !priv->dev.hid || !priv->image.have)
 		return -1;
+
+	radio_model = rd_model_from_id(priv->dev.model_id);
+	if (priv->image.model != radio_model) {
+		fprintf(stderr,
+			"radioddity: refusing write — image is %s but radio is %s\n",
+			priv->image.model_name,
+			radio_model == RD_MODEL_RD5R ? "RD-5R" : "GD-77");
+		return -1;
+	}
+
 	if (!priv->dev.in_program && rd_enter_program(&priv->dev) != 0)
 		return -1;
 	rc = write_segments(&priv->dev, &priv->image, cb, ud);
-	(void)rd_leave_program(&priv->dev, 1);
-	return rc;
+	if (rc != 0) {
+		(void)rd_leave_program(&priv->dev, 1);
+		return rc;
+	}
+	/* ENDW finalizes the restore; propagate failure. */
+	if (rd_leave_program(&priv->dev, 1) != 0)
+		return -1;
+	return 0;
 }
 
 static int rd_import_file(struct cps_session *s, const char *path)
@@ -260,9 +294,22 @@ static int rd_export_file(struct cps_session *s, const char *path)
 static int rd_write_allowed(struct cps_session *s, char *err, size_t err_sz)
 {
 	struct rd_priv *priv = rd_priv(s);
+	enum rd_model radio_model;
+
 	if (!priv || !priv->image.have) {
 		if (err && err_sz)
 			snprintf(err, err_sz, "No codeplug loaded");
+		return 0;
+	}
+	if (!priv->dev.model_id[0])
+		return 1; /* offline / unknown — let write_all open first */
+	radio_model = rd_model_from_id(priv->dev.model_id);
+	if (priv->image.model != radio_model) {
+		if (err && err_sz)
+			snprintf(err, err_sz,
+				 "Image is %s but connected radio is %s",
+				 priv->image.model_name,
+				 radio_model == RD_MODEL_RD5R ? "RD-5R" : "GD-77");
 		return 0;
 	}
 	return 1;
