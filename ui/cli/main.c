@@ -1,5 +1,6 @@
 #include "cps_backend.h"
 #include "cps_serial.h"
+#include "cps_userdb.h"
 #include "cps_version.h"
 
 #include <getopt.h>
@@ -20,8 +21,8 @@ static void usage(const char *argv0)
 		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
 		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
 		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
-		"  %s callsign-db -i users.json [-d DEV] [-b BACKEND]\n"
-		"                 [--limit N] [--near ID] [--country NAME]\n"
+		"  %s callsign-db [-i users.json] [-d DEV] [-b BACKEND]\n"
+		"                 [--fetch] [--fetch-only] [--limit N] [--near ID] [--country NAME]\n"
 		"                                      Encode + write callsign DB\n"
 		"                                      (AnyTone / TYT UV380 / OpenGD77 / RF / DM-32UV)\n"
 		"  %s ui                               Launch GTK frontend\n"
@@ -33,8 +34,10 @@ static void usage(const char *argv0)
 		".d18cp→dr1801uv, .rtxc/.orxcp→openrtx).\n"
 		"--no-contacts skips the digital contact DB on AnyTone read/write "
 		"(faster; leaves radio contacts unchanged on write).\n"
-		"users.json is the radioid.net export "
-		"(https://database.radioid.net/static/users.json).\n"
+		"Without -i, callsign-db uses the XDG cache "
+		"(~/.local/share/codeplug-studio/users.json), downloading from\n"
+		"radioid.net when missing or older than 7 days. --fetch forces a "
+		"refresh; --fetch-only downloads and exits.\n"
 		"--country filters before capacity clip (e.g. usa, germany, 'United States').\n"
 		"Radio capacity is reported; oversized selections are clipped to the device max.\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
@@ -278,10 +281,37 @@ static int cmd_restore(const char *backend_id, const char *device, const char *i
 	return 0;
 }
 
+static void userdb_fetch_progress(unsigned long done, unsigned long total, const char *msg,
+				  void *ud)
+{
+	static unsigned long last_pct = 101;
+	unsigned long pct = 0;
+	(void)ud;
+
+	if (total)
+		pct = (done * 100ul) / total;
+	if (total && pct == last_pct && done < total)
+		return;
+	if (total) {
+		last_pct = pct;
+		fprintf(stderr, "\r%s: %lu%% (%lu / %lu)", msg ? msg : "download", pct, done,
+			total);
+	} else if (done) {
+		fprintf(stderr, "\r%s: %lu bytes", msg ? msg : "download", done);
+	} else if (msg) {
+		last_pct = 101;
+		fprintf(stderr, "%s…\n", msg);
+	}
+	fflush(stderr);
+}
+
 static int cmd_callsign_db(const char *backend_id, const char *device, const char *in_path,
-			   size_t limit, uint32_t near_id, const char *country)
+			   size_t limit, uint32_t near_id, const char *country, int fetch,
+			   int fetch_only)
 {
 	char dev[128];
+	char cache[512];
+	const char *users_path = in_path;
 	struct cps_session *s = NULL;
 	const struct cps_backend *b;
 	const char *id = backend_id;
@@ -291,10 +321,22 @@ static int cmd_callsign_db(const char *backend_id, const char *device, const cha
 		.country = country,
 	};
 
-	if (!in_path || !in_path[0]) {
-		fprintf(stderr, "callsign-db requires -i users.json\n");
-		return 1;
+	if (!users_path || !users_path[0] || fetch_only) {
+		if (cps_userdb_ensure(cache, sizeof(cache), fetch || fetch_only, -1,
+				      userdb_fetch_progress, NULL) != 0)
+			return 1;
+		fputc('\n', stderr);
+		users_path = cache;
+		if (fetch_only) {
+			printf("%s\n", users_path);
+			return 0;
+		}
+	} else if (fetch) {
+		fprintf(stderr,
+			"callsign-db: --fetch ignored when -i is set (using %s)\n",
+			users_path);
 	}
+
 	if (!id || !id[0])
 		id = "anytone";
 
@@ -310,8 +352,8 @@ static int cmd_callsign_db(const char *backend_id, const char *device, const cha
 		fprintf(stderr, "failed to open device\n");
 		return 1;
 	}
-	fprintf(stderr, "Writing callsign DB via %s...\n", b->id);
-	if (b->write_callsign_db(s, in_path, &opts, progress_stderr, NULL) != 0) {
+	fprintf(stderr, "Writing callsign DB via %s from %s...\n", b->id, users_path);
+	if (b->write_callsign_db(s, users_path, &opts, progress_stderr, NULL) != 0) {
 		fprintf(stderr, "callsign DB write failed\n");
 		b->close(s);
 		return 1;
@@ -449,6 +491,8 @@ int main(int argc, char **argv)
 	    strcmp(cmd, "identify") == 0 || strcmp(cmd, "callsign-db") == 0) {
 		size_t limit = 0;
 		uint32_t near_id = 0;
+		int fetch = 0;
+		int fetch_only = 0;
 		static struct option longopts[] = {
 			{ "device", required_argument, 0, 'd' },
 			{ "backend", required_argument, 0, 'b' },
@@ -459,11 +503,13 @@ int main(int argc, char **argv)
 			{ "limit", required_argument, 0, 'l' },
 			{ "near", required_argument, 0, 'N' },
 			{ "country", required_argument, 0, 'C' },
+			{ "fetch", no_argument, 0, 'F' },
+			{ "fetch-only", no_argument, 0, 'O' },
 			{ 0, 0, 0, 0 },
 		};
 		optind = 2;
 		int c;
-		while ((c = getopt_long(argc, argv, "d:b:i:o:fnl:N:C:", longopts,
+		while ((c = getopt_long(argc, argv, "d:b:i:o:fnl:N:C:FO", longopts,
 					NULL)) != -1) {
 			switch (c) {
 			case 'd':
@@ -493,6 +539,12 @@ int main(int argc, char **argv)
 			case 'C':
 				country = optarg;
 				break;
+			case 'F':
+				fetch = 1;
+				break;
+			case 'O':
+				fetch_only = 1;
+				break;
 			default:
 				usage(argv[0]);
 				return 2;
@@ -511,7 +563,7 @@ int main(int argc, char **argv)
 			return cmd_identify(backend_id, device);
 		if (strcmp(cmd, "callsign-db") == 0)
 			return cmd_callsign_db(backend_id, device, in_path, limit, near_id,
-					       country);
+					       country, fetch, fetch_only);
 	}
 
 	fprintf(stderr, "Unknown command: %s\n", cmd);

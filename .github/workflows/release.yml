@@ -61,6 +61,7 @@ jobs:
                 libgtk-4-dev \
                 libadwaita-1-dev \
                 libusb-1.0-0-dev \
+                libcurl4-openssl-dev \
                 ca-certificates
               # Writable tree: source mount is read-only.
               cp -a /build/src /build/work

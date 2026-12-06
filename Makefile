@@ -81,6 +81,8 @@ ADW_CFLAGS := $(shell pkg-config --cflags libadwaita-1 2>/dev/null)
 ADW_LIBS   := $(shell pkg-config --libs libadwaita-1 2>/dev/null)
 USB_CFLAGS := $(shell pkg-config --cflags libusb-1.0 2>/dev/null)
 USB_LIBS   := $(shell pkg-config --libs libusb-1.0 2>/dev/null)
+CURL_CFLAGS := $(shell pkg-config --cflags libcurl 2>/dev/null)
+CURL_LIBS   := $(shell pkg-config --libs libcurl 2>/dev/null)
 
 SRCS = $(COMMON_SRCS) $(BACKEND_SRCS) $(CLI_SRCS) third_party/cJSON.c
 ifneq ($(ADW_CFLAGS),)
@@ -91,6 +93,10 @@ endif
 ifneq ($(USB_CFLAGS),)
   CPPFLAGS += $(USB_CFLAGS)
   LIBS     += $(USB_LIBS)
+endif
+ifneq ($(CURL_LIBS),)
+  CPPFLAGS += -DCPS_HAS_CURL $(CURL_CFLAGS)
+  LIBS     += $(CURL_LIBS)
 endif
 
 OBJS = $(SRCS:.c=.o)

@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Callsign DB: AnyTone + TYT + OpenGD77/RF + DM-32UV |
+| Last milestone | radioid.net users.json fetch + XDG cache |
 
 ## Done
 
@@ -94,10 +94,12 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **AnyTone callsign DB** — load radioid.net `users.json`, encode D868/D878UV2 layouts, write via CLI `callsign-db` / GTK Callsigns
 - [x] **Callsign DB capacity + country filter** — preflight reports loaded/filtered/write vs radio max; `--country` / GTK country field (aliases: usa, germany, …)
 - [x] **TYT / OpenGD77 / RadioFoundry / DM-32UV callsign DB** — shared prepare path; TyT DFU @`0x200000`; OpenFW FLASH 6-bit pack (GD77/`0x30000`, UV380/`0x50000`); DM-32UV @`0x278000` write-as-addr
+- [x] **radioid.net fetch + XDG cache** — `~/.local/share/codeplug-studio/users.json`; CLI `--fetch` / `--fetch-only`; GTK cache/download/browse; libcurl with curl/wget fallback
 
 ## Next (in order)
 
-1. In-app download of radioid.net `users.json` (cache under XDG data)
+1. Talkgroup / repeater import (BrandMeister / RadioID / CSV → contacts)
+2. Codeplug merge / copy between dumps (same-family first)
 
 ## Radio roadmap notes
 

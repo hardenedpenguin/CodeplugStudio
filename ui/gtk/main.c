@@ -1,5 +1,6 @@
 #include "app.h"
 #include "cps_serial.h"
+#include "cps_userdb.h"
 #include "cps_version.h"
 
 #include <stdarg.h>
@@ -801,6 +802,7 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 typedef struct {
 	AppState *st;
 	char *path;
+	int force_fetch; /* ensure/refresh XDG cache before write */
 	char *country;
 	size_t limit;
 	uint32_t near_id;
@@ -879,6 +881,12 @@ static void callsign_progress(unsigned long done, unsigned long total, const cha
 	g_mutex_unlock(&job->prog_lock);
 }
 
+static void callsign_fetch_progress(unsigned long done, unsigned long total, const char *msg,
+				    void *ud)
+{
+	callsign_progress(done, total, msg && msg[0] ? msg : "download", ud);
+}
+
 static gpointer callsign_thread(gpointer data)
 {
 	CallsignJob *job = data;
@@ -887,16 +895,38 @@ static gpointer callsign_thread(gpointer data)
 		.near_id = job->near_id,
 		.country = job->country,
 	};
+	char cache[512];
+	const char *path = job->path;
 
-	job->result = job->backend->write_callsign_db(job->session, job->path, &opts,
+	if (!path || job->force_fetch) {
+		if (cps_userdb_ensure(cache, sizeof(cache), job->force_fetch, -1,
+				      callsign_fetch_progress, job) != 0) {
+			job->result = -1;
+			g_idle_add(callsign_finished_cb, job);
+			return NULL;
+		}
+		g_free(job->path);
+		job->path = g_strdup(cache);
+		path = job->path;
+	}
+
+	job->result = job->backend->write_callsign_db(job->session, path, &opts,
 						      callsign_progress, job);
 	g_idle_add(callsign_finished_cb, job);
 	return NULL;
 }
 
+enum {
+	CS_SRC_CACHE = 0,
+	CS_SRC_FETCH = 1,
+	CS_SRC_FILE = 2,
+};
+
 typedef struct {
 	AppState *st;
-	char *path;
+	char *file_path;
+	GtkDropDown *source;
+	GtkLabel *cache_info;
 	GtkEntry *country;
 	GtkEntry *near;
 	GtkSpinButton *limit;
@@ -907,11 +937,35 @@ static void callsign_opts_free(CallsignOpts *o)
 {
 	if (!o)
 		return;
-	g_free(o->path);
+	g_free(o->file_path);
 	g_free(o);
 }
 
-static void callsign_start_job(AppState *st, char *path, const char *country,
+static void callsign_update_cache_label(CallsignOpts *o)
+{
+	char path[512];
+	char buf[640];
+	long age;
+
+	if (!o || !o->cache_info)
+		return;
+	if (cps_userdb_cache_path(path, sizeof(path)) != 0) {
+		gtk_label_set_text(o->cache_info, "Cache path unavailable");
+		return;
+	}
+	age = cps_userdb_cache_age_sec(path);
+	if (age < 0)
+		snprintf(buf, sizeof(buf), "Cache: not downloaded yet\n%s", path);
+	else if (age < 3600)
+		snprintf(buf, sizeof(buf), "Cache: %ld min old\n%s", age / 60L, path);
+	else if (age < 86400)
+		snprintf(buf, sizeof(buf), "Cache: %ld h old\n%s", age / 3600L, path);
+	else
+		snprintf(buf, sizeof(buf), "Cache: %ld d old\n%s", age / 86400L, path);
+	gtk_label_set_text(o->cache_info, buf);
+}
+
+static void callsign_start_job(AppState *st, char *path, int force_fetch, const char *country,
 			       size_t limit, uint32_t near_id)
 {
 	CallsignJob *job;
@@ -934,6 +988,7 @@ static void callsign_start_job(AppState *st, char *path, const char *country,
 	job = g_new0(CallsignJob, 1);
 	job->st = st;
 	job->path = path;
+	job->force_fetch = force_fetch;
 	job->country = country && country[0] ? g_strdup(country) : NULL;
 	job->limit = limit;
 	job->near_id = near_id;
@@ -941,10 +996,51 @@ static void callsign_start_job(AppState *st, char *path, const char *country,
 	job->session = st->session;
 	g_mutex_init(&job->prog_lock);
 
-	progress_begin(st, "Writing callsign DB…");
-	cps_gtk_set_status(st, "Writing callsign DB…");
+	progress_begin(st, force_fetch || !path ? "Downloading user DB…"
+						: "Writing callsign DB…");
+	cps_gtk_set_status(st, force_fetch || !path ? "Preparing callsign DB…"
+						    : "Writing callsign DB…");
 	set_io_busy(st, 1);
 	g_thread_unref(g_thread_new("cps-callsign", callsign_thread, job));
+}
+
+static void callsign_browse_chosen(GObject *src, GAsyncResult *res, gpointer data)
+{
+	CallsignOpts *o = data;
+	GFile *file;
+	char *path;
+
+	file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
+	if (!file)
+		return;
+	path = g_file_get_path(file);
+	g_object_unref(file);
+	if (!path)
+		return;
+	g_free(o->file_path);
+	o->file_path = path;
+	gtk_drop_down_set_selected(o->source, CS_SRC_FILE);
+	{
+		char buf[640];
+		snprintf(buf, sizeof(buf), "File: %s", path);
+		gtk_label_set_text(o->cache_info, buf);
+	}
+}
+
+static void callsign_browse_clicked(GtkButton *btn, gpointer data)
+{
+	CallsignOpts *o = data;
+	GtkFileDialog *dlg;
+	GtkFileFilter *filt;
+	(void)btn;
+
+	dlg = gtk_file_dialog_new();
+	gtk_file_dialog_set_title(dlg, "RadioID users.json");
+	filt = gtk_file_filter_new();
+	gtk_file_filter_set_name(filt, "users.json");
+	gtk_file_filter_add_pattern(filt, "*.json");
+	gtk_file_dialog_set_default_filter(dlg, filt);
+	gtk_file_dialog_open(dlg, GTK_WINDOW(o->st->win), NULL, callsign_browse_chosen, o);
 }
 
 static void callsign_opts_response(AdwAlertDialog *dlg, GAsyncResult *res, gpointer data)
@@ -955,31 +1051,57 @@ static void callsign_opts_response(AdwAlertDialog *dlg, GAsyncResult *res, gpoin
 	const char *near_txt;
 	size_t limit;
 	uint32_t near_id = 0;
+	guint src;
+	char *path = NULL;
+	int force_fetch = 0;
 
 	if (!resp || strcmp(resp, "write") != 0) {
 		callsign_opts_free(o);
 		return;
 	}
 
+	src = gtk_drop_down_get_selected(o->source);
 	country = gtk_editable_get_text(GTK_EDITABLE(o->country));
 	near_txt = gtk_editable_get_text(GTK_EDITABLE(o->near));
 	limit = (size_t)gtk_spin_button_get_value_as_int(o->limit);
 	if (near_txt && near_txt[0])
 		near_id = (uint32_t)strtoul(near_txt, NULL, 10);
 
-	callsign_start_job(o->st, o->path, country, limit, near_id);
-	o->path = NULL; /* ownership moved */
+	if (src == CS_SRC_FILE) {
+		if (!o->file_path) {
+			cps_gtk_toast(o->st, "Choose a users.json file first");
+			callsign_opts_free(o);
+			return;
+		}
+		path = g_strdup(o->file_path);
+	} else if (src == CS_SRC_FETCH) {
+		force_fetch = 1;
+	}
+
+	callsign_start_job(o->st, path, force_fetch, country, limit, near_id);
 	callsign_opts_free(o);
 }
 
-static void callsign_show_opts(AppState *st, char *path)
+static void action_write_callsigns(GSimpleAction *a, GVariant *p, gpointer data)
 {
-	CallsignOpts *o = g_new0(CallsignOpts, 1);
+	AppState *st = data;
+	CallsignOpts *o;
 	AdwDialog *dlg;
-	GtkWidget *box, *grid, *hint;
+	GtkWidget *box, *grid, *hint, *browse;
+	GtkStringList *sources;
+	(void)a;
+	(void)p;
 
+	if (st->io_busy)
+		return;
+	if (!st->session || !st->session->backend ||
+	    !st->session->backend->write_callsign_db) {
+		cps_gtk_toast(st, "Open a radio that supports callsign DB first");
+		return;
+	}
+
+	o = g_new0(CallsignOpts, 1);
 	o->st = st;
-	o->path = path;
 
 	dlg = adw_alert_dialog_new("Write callsign database", NULL);
 	o->dlg = dlg;
@@ -992,11 +1114,31 @@ static void callsign_show_opts(AppState *st, char *path)
 
 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
 	hint = gtk_label_new(
+		"Uses radioid.net users.json (cached under XDG data).\n"
 		"Filter by country before capacity clip (usa, germany, …).\n"
-		"Limit 0 = radio maximum. Oversize selections are clipped.");
+		"Limit 0 = radio maximum.");
 	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
 	gtk_widget_set_halign(hint, GTK_ALIGN_START);
 	gtk_box_append(GTK_BOX(box), hint);
+
+	sources = gtk_string_list_new(
+		(const char *const[]){ "Use cached radioid.net DB",
+				       "Download latest from radioid.net",
+				       "Choose local users.json…", NULL });
+	o->source = GTK_DROP_DOWN(gtk_drop_down_new(G_LIST_MODEL(sources), NULL));
+	gtk_drop_down_set_selected(o->source, CS_SRC_CACHE);
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(o->source));
+
+	o->cache_info = GTK_LABEL(gtk_label_new(NULL));
+	gtk_label_set_wrap(o->cache_info, TRUE);
+	gtk_widget_set_halign(GTK_WIDGET(o->cache_info), GTK_ALIGN_START);
+	gtk_widget_add_css_class(GTK_WIDGET(o->cache_info), "dim-label");
+	callsign_update_cache_label(o);
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(o->cache_info));
+
+	browse = gtk_button_new_with_label("Browse…");
+	g_signal_connect(browse, "clicked", G_CALLBACK(callsign_browse_clicked), o);
+	gtk_box_append(GTK_BOX(box), browse);
 
 	grid = gtk_grid_new();
 	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -1024,48 +1166,6 @@ static void callsign_show_opts(AppState *st, char *path)
 
 	adw_alert_dialog_choose(ADW_ALERT_DIALOG(dlg), GTK_WIDGET(st->win), NULL,
 				(GAsyncReadyCallback)callsign_opts_response, o);
-}
-
-static void callsign_file_chosen(GObject *src, GAsyncResult *res, gpointer data)
-{
-	AppState *st = data;
-	GFile *file;
-	char *path;
-
-	file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
-	if (!file)
-		return;
-	path = g_file_get_path(file);
-	g_object_unref(file);
-	if (!path)
-		return;
-
-	callsign_show_opts(st, path);
-}
-
-static void action_write_callsigns(GSimpleAction *a, GVariant *p, gpointer data)
-{
-	AppState *st = data;
-	GtkFileDialog *dlg;
-	GtkFileFilter *filt;
-	(void)a;
-	(void)p;
-
-	if (st->io_busy)
-		return;
-	if (!st->session || !st->session->backend ||
-	    !st->session->backend->write_callsign_db) {
-		cps_gtk_toast(st, "Open/read an AnyTone codeplug first");
-		return;
-	}
-
-	dlg = gtk_file_dialog_new();
-	gtk_file_dialog_set_title(dlg, "RadioID users.json");
-	filt = gtk_file_filter_new();
-	gtk_file_filter_set_name(filt, "users.json");
-	gtk_file_filter_add_pattern(filt, "*.json");
-	gtk_file_dialog_set_default_filter(dlg, filt);
-	gtk_file_dialog_open(dlg, GTK_WINDOW(st->win), NULL, callsign_file_chosen, st);
 }
 
 static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)

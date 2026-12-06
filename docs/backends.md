@@ -39,9 +39,11 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   `users.json` and write outside the codeplug image. D868/D878UV use the 200k
   layout; D878UV2 / D578 / D168 / D6X2UV2 use the 500k layout. Also on TYT
   UV380-family, OpenGD77/RadioFoundry, and DM-32UV. CLI:
-  `callsign-db -i users.json [--country usa|germany|…] [--limit N] [--near ID]`.
-  Preflight prints loaded → country filter → write count / radio capacity;
-  oversized selections are clipped to the device max.
+  `callsign-db [-i users.json] [--fetch] [--fetch-only] [--country …] [--limit N] [--near ID]`.
+  Without `-i`, uses XDG cache (`…/codeplug-studio/users.json`), downloading from
+  radioid.net when missing or older than 7 days. Preflight prints loaded →
+  country filter → write count / radio capacity; oversized selections are
+  clipped to the device max.
 
 ### TYT / Retevis / Baofeng DM-1701
 
