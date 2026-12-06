@@ -1,0 +1,53 @@
+# Backends
+
+Each radio family lives under `backends/<id>/` and registers in
+`common/src/cps_backends.c`. Do **not** link Qt/libqdmr — layouts are ported to
+pure C (qdMR uses C++ `*_codeplug.cc`; Editcp `codeplugs.json` is a useful TYT
+reference).
+
+## Supported
+
+| ID | Radios | Transport | Dump | Editors today |
+|----|--------|-----------|------|---------------|
+| `anytone` | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | Serial program mode | `.atcp` | Channels, contacts, zones, radio IDs, scan, RX groups, schema settings |
+| `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings, band plans |
+| `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
+| `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels |
+| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels |
+| `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
+| `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels |
+| `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels |
+
+udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
+
+## Notes by family
+
+### Anytone / BTECH
+
+- Dedicated dump memmaps for D878UV, D868UVE, D6X2UV, D6X2UV2 (qdMR offsets;
+  non-overlapping regions). D168UV Identify reuses the D878UV map.
+- Optional-settings JSON is still shared with D878UV v4.00 for D868/D6X2.
+- Selective I/O (`read_parts` / `write_parts`, `CPS_IO_*`) can skip digital
+  contacts (`CPS_IO_BASIC` / CLI `--no-contacts`).
+
+### TYT / Retevis
+
+- Radio must be in program/DFU mode before Read/Write.
+- MD-380/390 use a single-segment map (1000 channels/contacts); UV380 family is
+  multi-bank. Official `.rdt` import/export is supported.
+
+### Radioddity / OpenGD77 / DM-32 / GD-73 / DR-1801
+
+- Channel list/get/put only so far; zones, contacts, scan, and RX groups are
+  backlog ([STATUS](STATUS.md#next-in-order)).
+- DM-32UV and DR-1801UV share cable VID/PID `067b:23a3`; autodetection uses
+  Identify (`PSEARCH` vs `BF1801`).
+- OpenGD77 and OpenUV380 share `1fc9:0094` with different flash maps.
+
+## Not covered yet
+
+- OpenRTX (SLIP/XMODEM)
+- Rich typed widgets for every optional field; roaming/array bank editors
+  (use JSON export for now)
+
+See [STATUS.md](STATUS.md) for the ordered backlog.

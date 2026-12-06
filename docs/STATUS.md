@@ -2,6 +2,8 @@
 
 Living notes for agents and humans. **Update this file when milestones land.**
 
+Also see [architecture.md](architecture.md) and [backends.md](backends.md).
+
 ## Where we are
 
 | Item | Path / note |
@@ -11,7 +13,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Dedicated D868UVE / DMR-6X2UV memmaps (pushed radios earlier) |
+| Last milestone | De-overlapped D868UVE / D6X2UV / D6X2UV2 memmaps (qdmr sizes); docs index in README |
 
 ## Done
 
