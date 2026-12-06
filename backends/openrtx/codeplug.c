@@ -1,4 +1,5 @@
 #include "codeplug.h"
+#include "image.h"
 #include "util.h"
 
 #include <stdlib.h>
@@ -95,6 +96,56 @@ static const uint8_t *channel_ptr(const struct orx_image *img, int index)
 static uint8_t *channel_ptr_mut(struct orx_image *img, int index)
 {
 	return (uint8_t *)channel_ptr(img, index);
+}
+
+/* Grow contact/channel tables (never shrink). Bank offsets stay relative. */
+static int orx_ensure_counts(struct orx_image *img, uint16_t ct_new, uint16_t ch_new)
+{
+	uint16_t ct, ch, bk;
+	size_t old_banks_off, banks_bytes, out_sz;
+	uint8_t *out;
+
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return -1;
+	if (ct_new < ct)
+		ct_new = ct;
+	if (ch_new < ch)
+		ch_new = ch;
+	if (ct_new == ct && ch_new == ch)
+		return 0;
+	if (ct_new > 4096 || ch_new > 4096)
+		return -1;
+
+	old_banks_off = bank_offsets_off(ct, ch);
+	if (img->size < old_banks_off)
+		return -1;
+	banks_bytes = img->size - old_banks_off;
+	out_sz = bank_offsets_off(ct_new, ch_new) + banks_bytes;
+	out = calloc(1, out_sz);
+	if (!out)
+		return -1;
+
+	memcpy(out, img->data, ORX_HDR_SIZE);
+	orx_put_u16_le(out + 82, ct_new);
+	orx_put_u16_le(out + 84, ch_new);
+	orx_put_u16_le(out + 86, bk);
+
+	/* Contacts */
+	memcpy(out + contacts_off(), img->data + contacts_off(),
+	       (size_t)ct * ORX_CONTACT_SIZE);
+	/* Channels */
+	memcpy(out + channels_off(ct_new), img->data + channels_off(ct),
+	       (size_t)ch * ORX_CHANNEL_SIZE);
+	/* Bank offset table + packed banks */
+	if (banks_bytes)
+		memcpy(out + bank_offsets_off(ct_new, ch_new), img->data + old_banks_off,
+		       banks_bytes);
+
+	if (orx_image_adopt(img, out, out_sz) != 0) {
+		free(out);
+		return -1;
+	}
+	return 0;
 }
 
 static const uint8_t *contact_ptr(const struct orx_image *img, int index)
@@ -227,9 +278,16 @@ int orx_get_channel(const struct orx_image *img, int number, struct cps_channel 
 int orx_put_channel(struct orx_image *img, const struct cps_channel *in)
 {
 	uint8_t *raw;
+	uint16_t ct, ch, bk;
 
-	if (!in || in->number < 1)
+	if (!img || !in || in->number < 1)
 		return -1;
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return -1;
+	if ((uint16_t)in->number > ch) {
+		if (orx_ensure_counts(img, ct, (uint16_t)in->number) != 0)
+			return -1;
+	}
 	raw = channel_ptr_mut(img, in->number - 1);
 	if (!raw)
 		return -1;
@@ -273,9 +331,16 @@ int orx_put_contact(struct orx_image *img, const struct cps_contact *in)
 {
 	uint8_t *raw;
 	uint8_t ctype;
+	uint16_t ct, ch, bk;
 
-	if (!in || in->number < 1)
+	if (!img || !in || in->number < 1)
 		return -1;
+	if (hdr_counts(img, &ct, &ch, &bk) != 0)
+		return -1;
+	if ((uint16_t)in->number > ct) {
+		if (orx_ensure_counts(img, (uint16_t)in->number, ch) != 0)
+			return -1;
+	}
 	raw = contact_ptr_mut(img, in->number - 1);
 	if (!raw)
 		return -1;

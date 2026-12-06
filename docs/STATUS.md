@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | OpenRTX multi-mem .orxcp, FS .rtxc transfer, zone bank rebuild |
+| Last milestone | OpenRTX .orxcp multi-mem, FS transfer, zone/channel/contact grow |
 
 ## Done
 
@@ -75,10 +75,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Optional enum dropdowns** — schema decode emits enum labels + `__meta` choices; GTK uses drop-downs; encode accepts label or number
 - [x] **OpenRTX backend (scaffold)** — rtxlink SLIP/CAT/FMP/DAT; `.rtxc` OBCF channels/contacts/zones; mem0 dump/flash; STM32 VCP probe
 - [x] **OpenRTX multi-mem + FS + zone rebuild** — `.orxcp` archive of all NVM dumps; FMP list/read/write for `.rtxc` paths; zone put grows/shrinks membership and can append a bank
+- [x] **OpenRTX channel/contact slot append** — `put_channel` / `put_contact` grow OBCF tables when writing past current counts
 
 ## Next (in order)
 
-1. [ ] OpenRTX channel/contact bank grow (append slots) when editing beyond current counts
+1. [ ] OpenRTX scan-list / RX-group editors (OBCF has indices on channels only today)
 
 ## Radio roadmap notes
 
@@ -90,7 +91,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - DM-32UV uses Prolific serial `067b:23a3` with obfuscated phys→virt block map (probe `+0xFFF` ID byte).
 - GD-73 uses C7000 USB bulk `1206:0227`, fixed 0x35-byte blocks, contiguous 0x22014 image.
 - DR-1801UV uses Auctus A6 framed serial on the same Prolific `067b:23a3` cable as DM-32UV; autodetection relies on identify (`BF1801` vs DM-32 `PSEARCH`).
-- OpenRTX channel/contact slot append (fixed bank sizes today) still incomplete.
+- OpenRTX scan-list / RX-group tables (channel indices only in OBCF today).
 
 ## Explicitly not done
 
@@ -99,7 +100,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- OpenRTX channel/contact count grow when putting beyond existing slots
+- OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
 
 ## How to verify right now
 

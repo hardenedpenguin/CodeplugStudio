@@ -82,11 +82,12 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   `/codeplug.rtxc` when present, or extracted if an NVM blob starts with RTXC).
 - Channel/contact/bank layouts follow `openrtx/include/core/cps.h`. Zone put
   rebuilds the packed bank section (grow/shrink membership; append one new bank).
+  Channel/contact put grows header counts when writing past the end.
 - After FTM the radio must be power-cycled to resume normal operation.
 
 ## Not covered yet
 
-- OpenRTX channel/contact slot append beyond current header counts
+- OpenRTX dedicated scan-list / RX-group banks (OBCF only stores indices on channels)
 - Bitfield / unit-aware optional widgets (enums use label dropdowns via
   `__meta`; roaming channel/zone banks have master-detail + dual-list)
 
