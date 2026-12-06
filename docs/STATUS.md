@@ -111,8 +111,7 @@ _(none queued)_
 
 - GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
-- OpenRTX dedicated scan-list / RX-group membership banks — **blocked on OBCF** (channel indices only; no Studio-only fake banks)
-- Cotre CO06D / Auctus A6 CPS — no hardware in hand; Windows Auctus CPS / `.accps`; not qdmr
+- OpenRTX scan-list / RX-group membership banks (OBCF has channel indices only; blocked until upstream adds list tables)
 
 ## How to verify right now
 
