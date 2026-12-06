@@ -15,7 +15,8 @@ struct at_field {
     char *endian; /* little, big */
     unsigned bit_offset;
     unsigned bit_width;
-    cJSON *items; /* enum items array or NULL */
+    cJSON *items; /* enum items array or NULL (owned by schema root) */
+    const char *brief; /* optional brief text (owned by schema root) */
 };
 
 struct at_element {
@@ -233,6 +234,11 @@ struct at_schema *at_schema_load_file(const char *path)
                 if (cJSON_IsNumber(bw))
                     ff->bit_width = (unsigned)bw->valuedouble;
                 ff->items = cJSON_GetObjectItemCaseSensitive(field, "items");
+                {
+                    cJSON *br = cJSON_GetObjectItemCaseSensitive(field, "brief");
+                    if (cJSON_IsString(br) && br->valuestring)
+                        ff->brief = br->valuestring;
+                }
             }
         }
         sch->nelements = i;
@@ -390,6 +396,11 @@ static cJSON *decode_fields(const struct at_element *e, const uint8_t *raw)
                 cJSON_AddStringToObject(obj, f->name, label);
             else
                 cJSON_AddNumberToObject(obj, f->name, (double)v);
+        } else if (f->bit_width == 1 &&
+                   (!f->type || strcmp(f->type, "int") == 0 ||
+                    strcmp(f->type, "enum") == 0)) {
+            uint64_t v = read_field_value(raw, e->size, f);
+            cJSON_AddBoolToObject(obj, f->name, v ? 1 : 0);
         } else {
             uint64_t v = read_field_value(raw, e->size, f);
             cJSON_AddNumberToObject(obj, f->name, (double)v);
@@ -422,9 +433,33 @@ static int encode_fields(const struct at_element *e, uint8_t *raw, const cJSON *
     return 0;
 }
 
+static const char *guess_unit_suffix(const char *brief)
+{
+    if (!brief || !brief[0])
+        return NULL;
+    if (strstr(brief, "in 10Hz") || strstr(brief, "in 10 Hz"))
+        return "×10 Hz";
+    if (strstr(brief, "multiples of 60ms") || strstr(brief, "multiples of 60 ms"))
+        return "×60 ms";
+    if (strstr(brief, "multiples of 500ms") || strstr(brief, "multiples of 500 ms"))
+        return "×500 ms";
+    if (strstr(brief, "multiples of 10ms") || strstr(brief, "multiples of 10 ms"))
+        return "×10 ms";
+    if (strstr(brief, "in Hz"))
+        return "Hz";
+    if (strstr(brief, "in ms"))
+        return "ms";
+    if (strstr(brief, "hang time in seconds") || strstr(brief, "hold time in seconds") ||
+        strstr(brief, "duration in seconds") || strstr(brief, "delay in seconds") ||
+        strstr(brief, "interval in seconds"))
+        return "s (coded)";
+    return NULL;
+}
+
 static cJSON *build_element_choices(const struct at_element *e)
 {
     cJSON *obj = cJSON_CreateObject();
+    cJSON *units = NULL;
     int n = 0;
 
     if (!obj)
@@ -432,14 +467,28 @@ static cJSON *build_element_choices(const struct at_element *e)
     for (int i = 0; i < e->nfields; i++) {
         struct at_field *f = &e->fields[i];
         cJSON *choices;
+        const char *unit;
 
-        if (!f->name || !f->type || strcmp(f->type, "enum") != 0)
+        if (!f->name)
             continue;
-        choices = enum_choice_names(f);
-        if (!choices)
-            continue;
-        cJSON_AddItemToObject(obj, f->name, choices);
-        n++;
+        if (f->type && strcmp(f->type, "enum") == 0) {
+            choices = enum_choice_names(f);
+            if (choices) {
+                cJSON_AddItemToObject(obj, f->name, choices);
+                n++;
+            }
+        }
+        unit = guess_unit_suffix(f->brief);
+        if (unit) {
+            if (!units) {
+                units = cJSON_CreateObject();
+                if (units)
+                    cJSON_AddItemToObject(obj, "__units__", units);
+            }
+            if (units)
+                cJSON_AddStringToObject(units, f->name, unit);
+            n++;
+        }
     }
     if (n == 0) {
         cJSON_Delete(obj);

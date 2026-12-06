@@ -119,10 +119,13 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 {
 	GtkWidget *cols, *left, *right;
 	cJSON *enums;
+	cJSON *units = NULL;
 	int n = 0;
 	int cap = 0;
 
 	enums = section_enum_choices(page, current_section_name(page));
+	if (enums)
+		units = cJSON_GetObjectItemCaseSensitive(enums, "__units__");
 	for (cJSON *it = obj->child; it; it = it->next) {
 		if (it->string && strncmp(it->string, "__", 2) == 0)
 			continue;
@@ -148,8 +151,10 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 	for (cJSON *it = obj->child; it; it = it->next) {
 		GtkWidget *grid, *label, *editor;
 		char buf[64];
+		char labuf[96];
 		int grid_row;
 		cJSON *choices = NULL;
+		cJSON *unit = NULL;
 
 		if (!it->string || strncmp(it->string, "__", 2) == 0)
 			continue;
@@ -157,15 +162,24 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 		grid = (n % 2 == 0) ? left : right;
 		grid_row = n / 2;
 
-		label = gtk_label_new(it->string);
+		if (units && cJSON_IsObject(units))
+			unit = cJSON_GetObjectItemCaseSensitive(units, it->string);
+		if (unit && cJSON_IsString(unit) && unit->valuestring && unit->valuestring[0])
+			snprintf(labuf, sizeof(labuf), "%s (%s)", it->string, unit->valuestring);
+		else
+			snprintf(labuf, sizeof(labuf), "%s", it->string);
+		label = gtk_label_new(labuf);
 		gtk_widget_set_halign(label, GTK_ALIGN_END);
 		gtk_label_set_wrap(GTK_LABEL(label), TRUE);
 		gtk_label_set_xalign(GTK_LABEL(label), 1.0f);
 		gtk_widget_set_size_request(label, 140, -1);
 		gtk_grid_attach(GTK_GRID(grid), label, 0, grid_row, 1, 1);
 
-		if (enums)
+		if (enums) {
 			choices = cJSON_GetObjectItemCaseSensitive(enums, it->string);
+			if (choices && !cJSON_IsArray(choices))
+				choices = NULL; /* skip __units__ object */
+		}
 
 		if (choices && cJSON_IsArray(choices) && cJSON_IsString(it)) {
 			editor = enum_dropdown_from_choices(

@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | AnyTone channel admit criterion editing |
+| Last milestone | Optional 1-bit bools + unit label hints |
 
 ## Done
 
@@ -78,10 +78,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **OpenRTX channel/contact slot append** — `put_channel` / `put_contact` grow OBCF tables when writing past current counts
 - [x] **Zone delete** — toolbar Delete clears selected zone slot (OpenRTX also shrinks when clearing the last bank)
 - [x] **Admit criterion on channels** — `cps_channel.admit` + AnyTone dropdown (Always / Channel free / Diff CC·tone / Same CC)
+- [x] **Optional 1-bit + unit labels** — schema decodes 1-bit ints as bools; `__units__` from field `brief`; GTK Yes/No + label suffixes
 
 ## Next (in order)
 
-1. [ ] Bitfield / unit-aware optional widgets beyond enum labels
+1. [ ] GPS roaming zone specialized map UI (generic bank fields today)
 
 ## Radio roadmap notes
 
@@ -97,7 +98,6 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Explicitly not done
 
-- Bitfield / unit-aware optional widgets beyond enum labels
 - GPS roaming zone specialized map UI (generic bank fields today)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone drag-reorder (Move up/down + Add/Delete cover slot management)
