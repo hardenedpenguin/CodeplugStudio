@@ -19,7 +19,8 @@ enum ogd_variant {
 	OGD_VARIANT_UV380 = 1, /* write type 'X' */
 };
 
-struct ogd_fw_info {
+/* Packed: open-firmware / RadioFoundry radio-info is exactly 46 bytes. */
+struct __attribute__((packed)) ogd_fw_info {
 	uint32_t struct_version;
 	uint32_t radio_type;
 	char fw_revision[16];
@@ -36,7 +37,10 @@ struct ogd_dev {
 	int flash_sector; /* -1 if none selected */
 };
 
+/* want_radiofoundry: 1 = only RadioFoundry USB product; 0 = exclude it. */
+int ogd_probe_ex(char *dev_out, size_t dev_out_sz, int want_radiofoundry);
 int ogd_probe(char *dev_out, size_t dev_out_sz);
+int ogd_usb_is_radiofoundry(const char *dev_path);
 int ogd_open(struct ogd_dev *dev, const char *path);
 void ogd_close(struct ogd_dev *dev);
 
@@ -45,6 +49,8 @@ int ogd_cps_begin_read(struct ogd_dev *dev);
 int ogd_cps_begin_write(struct ogd_dev *dev);
 int ogd_cps_end(struct ogd_dev *dev);
 int ogd_reboot(struct ogd_dev *dev);
+/* C 6 0: save codeplug settings and reboot (RadioFoundry / openfw). */
+int ogd_save_reboot(struct ogd_dev *dev);
 
 int ogd_read_blocks(struct ogd_dev *dev, enum ogd_bank bank, uint32_t addr,
 		    uint8_t *data, int nbytes);

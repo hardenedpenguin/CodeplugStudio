@@ -11,6 +11,7 @@ extern const struct cps_backend cps_backend_anytone;
 extern const struct cps_backend cps_backend_nicfw;
 extern const struct cps_backend cps_backend_tyt;
 extern const struct cps_backend cps_backend_radioddity;
+extern const struct cps_backend cps_backend_radiofoundry;
 extern const struct cps_backend cps_backend_opengd77;
 extern const struct cps_backend cps_backend_dm32uv;
 extern const struct cps_backend cps_backend_gd73;
@@ -22,6 +23,7 @@ static const struct cps_backend *const g_backends[] = {
 	&cps_backend_nicfw,
 	&cps_backend_tyt,
 	&cps_backend_radioddity,
+	&cps_backend_radiofoundry, /* before opengd77: same VID/PID 1fc9:0094 */
 	&cps_backend_opengd77,
 	&cps_backend_dm32uv,
 	&cps_backend_gd73,
@@ -95,14 +97,15 @@ const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_s
 		 * open() already identifies — trust probe.
 		 *
 		 * Radioddity HID (15a2:0073) is unique to GD-77 / RD-5R CPS.
-		 * OpenGD77 serial (1fc9:0094) is unique to the OpenGD77 USB CDC.
-		 * GD-73 C7000 bulk (1206:0227) is unique to the GD-73 CPS interface.
+		 * OpenGD77 / RadioFoundry share VID/PID 1fc9:0094; probes split on
+		 * USB product string. GD-73 C7000 bulk (1206:0227) is unique.
 		 *
 		 * nicFW shares common FTDI/CH340 IDs with other gadgets, so still
 		 * confirm with ping/identify.
 		 */
 		if (strcmp((*p)->id, "anytone") == 0 || strcmp((*p)->id, "tyt") == 0 ||
 		    strcmp((*p)->id, "radioddity") == 0 ||
+		    strcmp((*p)->id, "radiofoundry") == 0 ||
 		    strcmp((*p)->id, "opengd77") == 0 ||
 		    strcmp((*p)->id, "gd73") == 0)
 			return *p;

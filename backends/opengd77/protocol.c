@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#define _GNU_SOURCE
 
 #include "protocol.h"
 #include "util.h"
@@ -8,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define OGD_TIMEOUT_MS 5000
 
@@ -165,20 +167,54 @@ static void apply_variant(struct ogd_dev *dev)
 	}
 }
 
-int ogd_probe(char *dev_out, size_t dev_out_sz)
+int ogd_usb_is_radiofoundry(const char *dev_path)
+{
+	char product[128];
+	char mfr[128];
+
+	if (!dev_path)
+		return 0;
+	if (cps_serial_usb_product(dev_path, product, sizeof(product)) == 0 &&
+	    strcasestr(product, "RadioFoundry"))
+		return 1;
+	if (cps_serial_usb_manufacturer(dev_path, mfr, sizeof(mfr)) == 0 &&
+	    strcasestr(mfr, "RadioFoundry"))
+		return 1;
+	return 0;
+}
+
+int ogd_probe_ex(char *dev_out, size_t dev_out_sz, int want_radiofoundry)
 {
 	static const struct cps_usb_id ids[] = { { OGD_VID, OGD_PID } };
-	char *found[4];
+	char *found[8];
 	int n;
+	int picked = -1;
 
-	n = cps_serial_detect(found, 4, ids, 1);
+	n = cps_serial_detect(found, 8, ids, 1);
 	if (n <= 0)
 		return -1;
+	for (int i = 0; i < n; i++) {
+		int is_rf = ogd_usb_is_radiofoundry(found[i]);
+		if ((want_radiofoundry && is_rf) || (!want_radiofoundry && !is_rf)) {
+			picked = i;
+			break;
+		}
+	}
+	if (picked < 0) {
+		for (int i = 0; i < n; i++)
+			free(found[i]);
+		return -1;
+	}
 	if (dev_out && dev_out_sz)
-		snprintf(dev_out, dev_out_sz, "%s", found[0]);
+		snprintf(dev_out, dev_out_sz, "%s", found[picked]);
 	for (int i = 0; i < n; i++)
 		free(found[i]);
 	return 0;
+}
+
+int ogd_probe(char *dev_out, size_t dev_out_sz)
+{
+	return ogd_probe_ex(dev_out, dev_out_sz, 0);
 }
 
 int ogd_open(struct ogd_dev *dev, const char *path)
@@ -214,6 +250,11 @@ int ogd_read_fw_info(struct ogd_dev *dev)
 	uint16_t want = (uint16_t)sizeof(struct ogd_fw_info);
 
 	if (!dev || dev->fd < 0)
+		return -1;
+
+	/* Wire size is 46; never trust C sizeof if packing is wrong. */
+	want = 46;
+	if (want > sizeof(payload))
 		return -1;
 
 	memset(req, 0, sizeof(req));
@@ -294,6 +335,12 @@ int ogd_cps_end(struct ogd_dev *dev)
 int ogd_reboot(struct ogd_dev *dev)
 {
 	return send_simple_cmd(dev, OGD_CMD_CONTROL, OGD_OPT_REBOOT);
+}
+
+int ogd_save_reboot(struct ogd_dev *dev)
+{
+	/* Option 0: save settings and reboot (open-firmware CPS). */
+	return send_simple_cmd(dev, OGD_CMD_CONTROL, 0);
 }
 
 static int read_one(struct ogd_dev *dev, uint8_t command, uint32_t addr,

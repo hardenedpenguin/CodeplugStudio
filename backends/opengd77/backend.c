@@ -404,12 +404,25 @@ static int ogd_put_rx_group(struct cps_session *s, const struct cps_rx_group *in
 	return priv ? ogd_cp_put_rx_group(&priv->image, in) : -1;
 }
 
+static int ogd_list_radio_ids(struct cps_session *s, struct cps_radio_id *out,
+			      size_t cap)
+{
+	struct ogd_priv *priv = ogd_priv(s);
+	return priv ? ogd_cp_list_radio_ids(&priv->image, out, cap) : -1;
+}
+
+static int ogd_put_radio_id(struct cps_session *s, const struct cps_radio_id *in)
+{
+	struct ogd_priv *priv = ogd_priv(s);
+	return priv ? ogd_cp_put_radio_id(&priv->image, in) : -1;
+}
+
 const struct cps_backend cps_backend_opengd77 = {
 	.id = "opengd77",
 	.display_name = "OpenGD77 / OpenUV380",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RX_GROUPS,
+			CPS_CAP_RX_GROUPS | CPS_CAP_RADIO_IDS,
 	.probe = ogd_probe_wrap,
 	.open = ogd_open_wrap,
 	.close = ogd_close_wrap,
@@ -432,4 +445,6 @@ const struct cps_backend cps_backend_opengd77 = {
 	.put_scan_list = ogd_put_scan_list,
 	.list_rx_groups = ogd_list_rx_groups,
 	.put_rx_group = ogd_put_rx_group,
+	.list_radio_ids = ogd_list_radio_ids,
+	.put_radio_id = ogd_put_radio_id,
 };

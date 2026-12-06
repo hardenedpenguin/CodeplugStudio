@@ -17,6 +17,7 @@ contacts, zones, settings, …).
 | **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | `.tytcp` / `.rdt` |
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
 | **opengd77** | OpenGD77 / OpenUV380 | `.ogdcp` |
+| **radiofoundry** | RadioFoundry firmware (open-firmware CPS) | `.rfcp` |
 | **dm32uv** | Baofeng DM-32UV | `.d32cp` |
 | **gd73** | Radioddity GD-73 | `.g73cp` |
 | **dr1801uv** | Baofeng / BTECH DR-1801UV | `.d18cp` |
@@ -40,13 +41,11 @@ Full transport IDs, editor coverage, and gaps:
 From [Releases](https://github.com/hardenedpenguin/CodeplugStudio/releases):
 
 ```bash
-wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/codeplug-studio_0.1.0-1_amd64.deb
-sudo apt install ./codeplug-studio_0.1.0-1_amd64.deb
+wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.1/codeplug-studio_0.1.1-1_amd64.deb
+sudo apt install ./codeplug-studio_0.1.1-1_amd64.deb
 ```
 
-Transitional metapackages (same release): [`anytone`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/anytone_0.1.0-1_all.deb),
-[`nicfw`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/nicfw_0.1.0-1_all.deb).
-Checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/SHA256SUMS).
+Checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.1/SHA256SUMS).
 
 ### Hardened Penguin APT
 
@@ -80,7 +79,7 @@ sudo apt install debhelper fakeroot lintian pkg-config libgtk-4-dev libadwaita-1
 make lint   # builds .deb under .. and runs lintian
 ```
 
-Produces `codeplug-studio` plus transitional `anytone` / `nicfw` metapackages.
+Produces the `codeplug-studio` binary package.
 
 ## Layout
 

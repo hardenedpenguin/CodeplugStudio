@@ -10,7 +10,7 @@ static const char *mod_name(AppState *st, int m)
 		static const char *names[] = { "Analog", "Digital", "MixA", "MixD" };
 		if (m >= 0 && m <= 3)
 			return names[m];
-	} else if (cps_gtk_is_tyt(st)) {
+	} else if (cps_gtk_is_tyt(st) || cps_gtk_is_openfw(st)) {
 		return m ? "Digital" : "Analog";
 	} else if (cps_gtk_is_openrtx(st)) {
 		static const char *names[] = { "?", "FM", "DMR", "M17" };
@@ -524,7 +524,8 @@ static EditCtx *build_channel_editor(AppState *st)
 
 	ctx->st = st;
 	ctx->is_anytone = cps_gtk_is_anytone(st);
-	ctx->is_tyt = cps_gtk_is_tyt(st);
+	/* OpenFW (OpenGD77 / RadioFoundry) shares Analog/Digital + DMR fields with TYT UI. */
+	ctx->is_tyt = cps_gtk_is_tyt(st) || cps_gtk_is_openfw(st);
 	ctx->is_openrtx = cps_gtk_is_openrtx(st);
 
 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);

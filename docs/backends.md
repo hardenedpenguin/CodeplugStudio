@@ -13,7 +13,8 @@ reference).
 | `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings, band plans |
 | `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
-| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels, contacts, zones, scan, RX groups |
+| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` (non-RadioFoundry) | `.ogdcp` | Channels, contacts, zones, scan, RX groups, radio ID |
+| `radiofoundry` | RadioFoundry firmware | USB serial `1fc9:0094` (USB product contains RadioFoundry) | `.rfcp` | Same open-firmware image as OpenUV380; channels, contacts, zones, scan, RX groups, radio ID |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
@@ -53,6 +54,18 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   remap for UV380 (`0xa7620` / `0xad620` vs GD77 `0x87620` / `0x8d620`).
 - Zones hold up to 80 channels (68 zones). Scan-list bank is present in the
   dump even though some OpenGD77 firmwares prefer zone scan.
+- Probe skips USB devices whose product/manufacturer string contains
+  `RadioFoundry` (those go to the `radiofoundry` backend).
+
+### RadioFoundry
+
+- Speaks the open-firmware CPS protocol RadioFoundry documents for qdmr
+  interop (same R/X/C framing and UV380-family image as OpenUV380).
+- Probe matches `1fc9:0094` only when the USB product or manufacturer
+  contains `RadioFoundry`. Dump extension `.rfcp` (same on-disk layout as
+  `.ogdcp`; either extension imports).
+- After Write, sends openfw save-and-reboot (`C` 6 0). Radio must be in
+  normal RadioFoundry mode (not DFU / update mode).
 
 ### GD-73
 

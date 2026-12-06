@@ -67,4 +67,9 @@ int ogd_cp_list_rx_groups(const struct ogd_image *img, struct cps_rx_group *out,
 			  size_t cap);
 int ogd_cp_put_rx_group(struct ogd_image *img, const struct cps_rx_group *in);
 
+/* Single DMR ID + callsign at EEPROM 0x00E0 (open-firmware general settings). */
+int ogd_cp_list_radio_ids(const struct ogd_image *img, struct cps_radio_id *out,
+			  size_t cap);
+int ogd_cp_put_radio_id(struct ogd_image *img, const struct cps_radio_id *in);
+
 #endif /* OPENGD77_CODEPLUG_H */

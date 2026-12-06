@@ -632,3 +632,45 @@ int ogd_cp_put_rx_group(struct ogd_image *img, const struct cps_rx_group *in)
 	rxg_set_count(bank, (unsigned)(in->number - 1), (unsigned)m);
 	return 0;
 }
+
+#define OGD_ADDR_GENERAL 0x00E0u
+#define OGD_GENERAL_SIZE 0x28u
+
+int ogd_cp_list_radio_ids(const struct ogd_image *img, struct cps_radio_id *out,
+			  size_t cap)
+{
+	const uint8_t *gs;
+
+	if (!img || !img->have || !out || cap < 1)
+		return -1;
+	gs = ogd_image_ptr(img, OGD_MEM_FLASH, OGD_ADDR_GENERAL, OGD_GENERAL_SIZE);
+	if (!gs && img->layout == OGD_LAYOUT_GD77)
+		gs = ogd_image_ptr(img, OGD_MEM_EEPROM, OGD_ADDR_GENERAL,
+				   OGD_GENERAL_SIZE);
+	if (!gs)
+		return 0;
+	memset(&out[0], 0, sizeof(out[0]));
+	out[0].number = 1;
+	ogd_read_ascii(gs, 8, out[0].name, sizeof(out[0].name));
+	out[0].id = ogd_bcd8_be_get(gs + 8);
+	return out[0].id != 0 || out[0].name[0] ? 1 : 0;
+}
+
+int ogd_cp_put_radio_id(struct ogd_image *img, const struct cps_radio_id *in)
+{
+	uint8_t *gs;
+	enum ogd_mem mem = OGD_MEM_FLASH;
+
+	if (!img || !in || in->number != 1)
+		return -1;
+	if (ogd_image_alloc(img) != 0)
+		return -1;
+	if (img->layout == OGD_LAYOUT_GD77)
+		mem = OGD_MEM_EEPROM;
+	gs = ogd_image_ptr_mut(img, mem, OGD_ADDR_GENERAL, OGD_GENERAL_SIZE);
+	if (!gs)
+		return -1;
+	ogd_write_ascii(gs, 8, in->name);
+	ogd_bcd8_be_set(gs + 8, in->id);
+	return 0;
+}

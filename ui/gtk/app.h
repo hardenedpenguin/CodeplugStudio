@@ -106,4 +106,12 @@ static inline int cps_gtk_is_openrtx(AppState *st)
 	       strcmp(st->session->backend->id, "openrtx") == 0;
 }
 
+/* OpenGD77 / OpenUV380 / RadioFoundry open-firmware CPS image. */
+static inline int cps_gtk_is_openfw(AppState *st)
+{
+	return st->session && st->session->backend &&
+	       (strcmp(st->session->backend->id, "opengd77") == 0 ||
+		strcmp(st->session->backend->id, "radiofoundry") == 0);
+}
+
 #endif /* CPS_GTK_APP_H */

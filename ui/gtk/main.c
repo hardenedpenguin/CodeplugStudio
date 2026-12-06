@@ -186,6 +186,8 @@ static const char *backend_for_path(const char *path)
 		return "radioddity";
 	if (n >= 6 && strcasecmp(path + n - 6, ".ogdcp") == 0)
 		return "opengd77";
+	if (n >= 5 && strcasecmp(path + n - 5, ".rfcp") == 0)
+		return "radiofoundry";
 	if (n >= 6 && strcasecmp(path + n - 6, ".d32cp") == 0)
 		return "dm32uv";
 	if (n >= 6 && strcasecmp(path + n - 6, ".g73cp") == 0)
@@ -628,6 +630,9 @@ static void action_save_as(GSimpleAction *a, GVariant *p, gpointer data)
 		gtk_file_dialog_set_initial_name(dlg, "codeplug.rdcp");
 	else if (st->session->backend && strcmp(st->session->backend->id, "opengd77") == 0)
 		gtk_file_dialog_set_initial_name(dlg, "codeplug.ogdcp");
+	else if (st->session->backend &&
+		 strcmp(st->session->backend->id, "radiofoundry") == 0)
+		gtk_file_dialog_set_initial_name(dlg, "codeplug.rfcp");
 	else if (st->session->backend && strcmp(st->session->backend->id, "dm32uv") == 0)
 		gtk_file_dialog_set_initial_name(dlg, "codeplug.d32cp");
 	else if (st->session->backend && strcmp(st->session->backend->id, "gd73") == 0)

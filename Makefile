@@ -39,6 +39,7 @@ OPENGD77_SRCS = backends/opengd77/backend.c \
 	backends/opengd77/image.c \
 	backends/opengd77/codeplug.c \
 	backends/opengd77/util.c
+RADIOFOUNDRY_SRCS = backends/radiofoundry/backend.c
 DM32UV_SRCS = backends/dm32uv/backend.c \
 	backends/dm32uv/protocol.c \
 	backends/dm32uv/image.c \
@@ -61,7 +62,8 @@ OPENRTX_SRCS = backends/openrtx/backend.c \
 	backends/openrtx/backup.c \
 	backends/openrtx/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
-	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) $(DR1801UV_SRCS) $(OPENRTX_SRCS)
+	$(OPENGD77_SRCS) $(RADIOFOUNDRY_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) \
+	$(DR1801UV_SRCS) $(OPENRTX_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -98,6 +100,7 @@ backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
 backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
 backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
 backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
+backends/radiofoundry/%.o: CPPFLAGS += -Ibackends/opengd77/include
 backends/dm32uv/%.o: CPPFLAGS += -Ibackends/dm32uv/include
 backends/gd73/%.o: CPPFLAGS += -Ibackends/gd73/include
 backends/dr1801uv/%.o: CPPFLAGS += -Ibackends/dr1801uv/include
@@ -148,4 +151,4 @@ deb:
 lint: deb
 	lintian --fail-on error \
 		--suppress-tags bad-distribution-in-changes-file \
-		../*.changes ../codeplug-studio_*.deb ../anytone_*.deb ../nicfw_*.deb
+		../*.changes ../codeplug-studio_*.deb

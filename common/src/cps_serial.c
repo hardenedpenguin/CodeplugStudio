@@ -72,6 +72,59 @@ static int tty_matches(const char *ttyname, const struct cps_usb_id *ids,
 	return 0;
 }
 
+static int tty_sysfs_str(const char *ttyname, const char *attr, char *out,
+			 size_t out_sz)
+{
+	static const char *const rel[] = {
+		"/sys/class/tty/%s/device/../%s",
+		"/sys/class/tty/%s/device/../../%s",
+	};
+	char path[320];
+	FILE *f;
+	size_t n;
+
+	if (!ttyname || !attr || !out || out_sz == 0)
+		return -1;
+	out[0] = '\0';
+	for (size_t i = 0; i < sizeof(rel) / sizeof(rel[0]); i++) {
+		snprintf(path, sizeof(path), rel[i], ttyname, attr);
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		if (!fgets(out, (int)out_sz, f)) {
+			fclose(f);
+			out[0] = '\0';
+			continue;
+		}
+		fclose(f);
+		n = strlen(out);
+		while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r'))
+			out[--n] = '\0';
+		return out[0] ? 0 : -1;
+	}
+	return -1;
+}
+
+static const char *dev_ttyname(const char *dev_path)
+{
+	const char *slash;
+
+	if (!dev_path)
+		return NULL;
+	slash = strrchr(dev_path, '/');
+	return slash ? slash + 1 : dev_path;
+}
+
+int cps_serial_usb_product(const char *dev_path, char *out, size_t out_sz)
+{
+	return tty_sysfs_str(dev_ttyname(dev_path), "product", out, out_sz);
+}
+
+int cps_serial_usb_manufacturer(const char *dev_path, char *out, size_t out_sz)
+{
+	return tty_sysfs_str(dev_ttyname(dev_path), "manufacturer", out, out_sz);
+}
+
 int cps_serial_detect(char **out, int out_cap, const struct cps_usb_id *ids,
 		      size_t nid)
 {

@@ -27,6 +27,10 @@ int cps_serial_set_dtr(int fd, int on);
 int cps_serial_detect(char **out, int out_cap,
 		      const struct cps_usb_id *ids, size_t nid);
 
+/* Read USB iProduct / iManufacturer for a /dev/tty* path (sysfs). */
+int cps_serial_usb_product(const char *dev_path, char *out, size_t out_sz);
+int cps_serial_usb_manufacturer(const char *dev_path, char *out, size_t out_sz);
+
 /* Wait until path exists and can be opened read/write (AnyTone ACM reconnect). */
 int cps_serial_wait_device(const char *path, int timeout_ms);
 
