@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | RadioFoundry cps-fast; OpenRTX scan/RX banks parked (OBCF gap) |
+| Last milestone | RadioFoundry cps-fast (debug-link CODEPLUG) |
 
 ## Done
 
@@ -92,14 +92,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Next (in order)
 
-_(empty — pick from candidates below or a new radio/hardware request)_
-
-### Candidates
-
-1. **Ship 0.1.4** — cps-fast + review fixes are on `main` but not tagged/released yet
-2. **Cotre CO06D (Auctus A6)** — new backend; needs hardware + RDA/debug CPS reverse work (not a rebadge of existing families)
-3. **Packaging polish** — AppStream metadata / man page (lintian warnings on `.deb`)
-4. **OpenRTX scan/RX banks** — blocked until OBCF grows membership tables (indices-only today)
+_(none queued)_
 
 ## Radio roadmap notes
 
