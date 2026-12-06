@@ -31,6 +31,7 @@ ham radio families, starting with:
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
 | **opengd77** | OpenGD77 / OpenUV380 (GD-77, RD-5R, MD-UV380, …) | `.ogdcp` |
 | **dm32uv** | Baofeng DM-32UV | `.d32cp` |
+| **gd73** | Radioddity GD-73 | `.g73cp` |
 
 More firmwares will plug in as backends become available.
 

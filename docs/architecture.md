@@ -18,8 +18,8 @@
 └──────────────────┬──────────────────────┘
        ┌───────────┼───────────┐
        ▼           ▼           ▼
-  backends/    backends/   backends/     backends/      backends/     backends/
-   anytone       nicfw        tyt        radioddity     opengd77      dm32uv
+  backends/    backends/   backends/     backends/      backends/     backends/    backends/
+   anytone       nicfw        tyt        radioddity     opengd77      dm32uv       gd73
 ```
 
 ## Backend contract (planned)

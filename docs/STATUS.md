@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | OpenGD77, DM-32UV, BTECH-via-AnyTone — unpushed (CodeRabbit before push) |
+| Last milestone | GD-73 C7000 backend — unpushed (CodeRabbit before push) |
 
 ## Done
 
@@ -51,10 +51,11 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **OpenGD77 / OpenUV380** — USB serial (1fc9:0094), `.ogdcp` dump/restore, channel list/get/put (both layouts)
 - [x] **Baofeng DM-32UV** — serial (067b:23a3), address-map discovery, `.d32cp` dump/restore, channel list/get/put
 - [x] **BTECH DMR-6X2UV / PRO** — Identify aliases `D6X2UV`/`D6X2UV2` map onto AnyTone D878UV/D878UV2 regions
+- [x] **Radioddity GD-73** — C7000 USB bulk (1206:0227), `.g73cp` dump/restore, channel list/get/put
 
 ## Next (in order)
 
-1. [ ] Radioddity / OpenGD77 / DM-32UV zones / contacts / scan / RX groups
+1. [ ] Radioddity / OpenGD77 / DM-32UV / GD-73 zones / contacts / scan / RX groups
 2. [ ] Dedicated D868UV / DMR-6X2UV schema (vs D878UV fallback)
 3. [ ] TYT menu / button settings blocks
 4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
@@ -68,6 +69,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
 - Radioddity uses USB **HID** (`15a2:0073`); stock CPS cable, no DFU. OpenGD77 uses serial `1fc9:0094` (same VID/PID for OpenUV380; different flash map).
 - DM-32UV uses Prolific serial `067b:23a3` with obfuscated phys→virt block map (probe `+0xFFF` ID byte).
+- GD-73 uses C7000 USB bulk `1206:0227`, fixed 0x35-byte blocks, contiguous 0x22014 image.
 
 ## Explicitly not done
 
@@ -76,8 +78,8 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- GD-73 backend; dedicated DMR-6X2UV schema (see Next)
-- Radioddity / OpenGD77 / DM-32UV zones/contacts/scan/RX-group editors
+- Dedicated DMR-6X2UV schema (see Next)
+- Radioddity / OpenGD77 / DM-32UV / GD-73 zones/contacts/scan/RX-group editors
 
 ## How to verify right now
 
