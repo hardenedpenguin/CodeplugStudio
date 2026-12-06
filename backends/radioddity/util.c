@@ -21,6 +21,25 @@ void rd_bcd8_le_set(uint8_t *p, uint32_t val)
 	rd_put_u32_le(p, bcd);
 }
 
+uint32_t rd_bcd8_be_get(const uint8_t *p)
+{
+	uint32_t val = rd_u32_be(p);
+	return (val & 0xf) + ((val >> 4) & 0xf) * 10u + ((val >> 8) & 0xf) * 100u +
+	       ((val >> 12) & 0xf) * 1000u + ((val >> 16) & 0xf) * 10000u +
+	       ((val >> 20) & 0xf) * 100000u + ((val >> 24) & 0xf) * 1000000u +
+	       ((val >> 28) & 0xf) * 10000000u;
+}
+
+void rd_bcd8_be_set(uint8_t *p, uint32_t val)
+{
+	uint32_t bcd = 0;
+	for (int i = 0; i < 8; i++) {
+		bcd |= (val % 10) << (i * 4);
+		val /= 10;
+	}
+	rd_put_u32_be(p, bcd);
+}
+
 void rd_read_ascii(const uint8_t *p, size_t n, char *out, size_t out_sz)
 {
 	size_t o = 0;

@@ -12,7 +12,7 @@ reference).
 | `anytone` | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | Serial program mode | `.atcp` | Channels, contacts, zones, radio IDs, scan, RX groups, schema settings |
 | `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings, band plans |
 | `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
-| `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels |
+| `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
 | `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels |
@@ -36,7 +36,13 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - MD-380/390 use a single-segment map (1000 channels/contacts); UV380 family is
   multi-bank. Official `.rdt` import/export is supported.
 
-### Radioddity / OpenGD77 / DM-32 / GD-73 / DR-1801
+### Radioddity GD-77 / RD-5R
+
+- Contacts/zones/scan/RX groups decode from the same dump segments as channels
+  (qdmr layouts; GD-77 ↔ RD-5R swap contacts vs scan-list addresses).
+- Prefer edit-existing dumps — RD-5R cannot be built from a blank image reliably.
+
+### OpenGD77 / DM-32 / GD-73 / DR-1801
 
 - Channel list/get/put only so far; zones, contacts, scan, and RX groups are
   backlog ([STATUS](STATUS.md#next-in-order)).

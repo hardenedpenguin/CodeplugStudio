@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | De-overlapped D868UVE / D6X2UV / D6X2UV2 memmaps (qdmr sizes); docs index in README |
+| Last milestone | Radioddity GD-77/RD-5R contacts, zones, scan lists, RX groups |
 
 ## Done
 
@@ -50,6 +50,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Master-detail editors** — Channels and Zones use list + inline Apply form (AnyTone `.editor` style) for AnyTone and TYT
 - [x] **TYT channel digital fields** — color code, timeslot, RX only, contact, scan list, RX group in channel editor
 - [x] **Radioddity GD-77 / RD-5R** — HID (15a2:0073) program mode, `.rdcp` dump/restore, channel list/get/put
+- [x] **Radioddity contacts / zones / scan / RX groups** — qdmr layouts; model-aware contact↔scan swap
 - [x] **OpenGD77 / OpenUV380** — USB serial (1fc9:0094), `.ogdcp` dump/restore, channel list/get/put (both layouts)
 - [x] **Baofeng DM-32UV** — serial (067b:23a3), address-map discovery, `.d32cp` dump/restore, channel list/get/put
 - [x] **BTECH DMR-6X2UV / PRO** — Identify `D6X2UV`/`D6X2UV2` (now dedicated memmaps; see below)
@@ -59,11 +60,12 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Next (in order)
 
-1. [ ] Radioddity / OpenGD77 / DM-32UV / GD-73 / DR-1801UV zones / contacts / scan / RX groups
-2. [ ] Dedicated D868 / D6X2 optional-settings JSON (stop reusing d878uv_v4.00.json)
-3. [ ] TYT menu / button settings blocks
-4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
-5. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+1. [ ] OpenGD77 / OpenUV380 zones / contacts / scan / RX groups (shared element layout with Radioddity)
+2. [ ] DM-32UV / GD-73 / DR-1801UV zones / contacts / scan / RX groups
+3. [ ] Dedicated D868 / D6X2 optional-settings JSON (stop reusing d878uv_v4.00.json)
+4. [ ] TYT menu / button settings blocks
+5. [ ] Master-detail for contacts / scan / RX groups / radio IDs
+6. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
 
 ## Radio roadmap notes
 
@@ -86,7 +88,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - Admit criterion editing on channels (preserved on save)
 - Dedicated D868 / D6X2 optional-settings JSON (memmaps done; JSON still D878 reuse)
 - OpenRTX backend
-- Radioddity / OpenGD77 / DM-32UV / GD-73 / DR-1801UV zones/contacts/scan/RX-group editors
+- OpenGD77 / DM-32UV / GD-73 / DR-1801UV zones/contacts/scan/RX-group editors
 
 ## How to verify right now
 

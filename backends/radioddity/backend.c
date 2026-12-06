@@ -342,10 +342,69 @@ static int rd_put_channel(struct cps_session *s, const struct cps_channel *in)
 	return priv ? rd_cp_put_channel(&priv->image, in) : -1;
 }
 
+static int rd_list_contacts(struct cps_session *s, struct cps_contact *out,
+			    size_t cap)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_list_contacts(&priv->image, out, cap) : -1;
+}
+
+static int rd_put_contact(struct cps_session *s, const struct cps_contact *in)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_put_contact(&priv->image, in) : -1;
+}
+
+static int rd_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_list_zones(&priv->image, out, cap) : -1;
+}
+
+static int rd_get_zone(struct cps_session *s, int number, struct cps_zone *out)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_get_zone(&priv->image, number, out) : -1;
+}
+
+static int rd_put_zone(struct cps_session *s, const struct cps_zone *in)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_put_zone(&priv->image, in) : -1;
+}
+
+static int rd_list_scan_lists(struct cps_session *s, struct cps_scan_list *out,
+			      size_t cap)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_list_scan_lists(&priv->image, out, cap) : -1;
+}
+
+static int rd_put_scan_list(struct cps_session *s, const struct cps_scan_list *in)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_put_scan_list(&priv->image, in) : -1;
+}
+
+static int rd_list_rx_groups(struct cps_session *s, struct cps_rx_group *out,
+			     size_t cap)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_list_rx_groups(&priv->image, out, cap) : -1;
+}
+
+static int rd_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_put_rx_group(&priv->image, in) : -1;
+}
+
 const struct cps_backend cps_backend_radioddity = {
 	.id = "radioddity",
 	.display_name = "Radioddity GD-77 / RD-5R",
-	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR,
+	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
+			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
+			CPS_CAP_RX_GROUPS,
 	.probe = rd_probe,
 	.open = rd_open,
 	.close = rd_close,
@@ -359,4 +418,13 @@ const struct cps_backend cps_backend_radioddity = {
 	.list_channels = rd_list_channels,
 	.get_channel = rd_get_channel,
 	.put_channel = rd_put_channel,
+	.list_contacts = rd_list_contacts,
+	.put_contact = rd_put_contact,
+	.list_zones = rd_list_zones,
+	.get_zone = rd_get_zone,
+	.put_zone = rd_put_zone,
+	.list_scan_lists = rd_list_scan_lists,
+	.put_scan_list = rd_put_scan_list,
+	.list_rx_groups = rd_list_rx_groups,
+	.put_rx_group = rd_put_rx_group,
 };

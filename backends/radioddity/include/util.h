@@ -32,6 +32,24 @@ static inline void rd_put_u32_le(uint8_t *p, uint32_t v)
 uint32_t rd_bcd8_le_get(const uint8_t *p);
 void rd_bcd8_le_set(uint8_t *p, uint32_t val);
 
+/* Contact DMR IDs are BCD8 big-endian (qdmr ContactElement). */
+uint32_t rd_bcd8_be_get(const uint8_t *p);
+void rd_bcd8_be_set(uint8_t *p, uint32_t val);
+
+static inline uint32_t rd_u32_be(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+	       ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static inline void rd_put_u32_be(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)((v >> 24) & 0xff);
+	p[1] = (uint8_t)((v >> 16) & 0xff);
+	p[2] = (uint8_t)((v >> 8) & 0xff);
+	p[3] = (uint8_t)(v & 0xff);
+}
+
 /* ASCII name padded with 0xff (Radioddity). */
 void rd_read_ascii(const uint8_t *p, size_t n, char *out, size_t out_sz);
 void rd_write_ascii(uint8_t *p, size_t n, const char *name);
