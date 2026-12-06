@@ -121,11 +121,47 @@ int nf_channel_from_image(const struct nf_image *img, int number, struct nf_chan
     return 0;
 }
 
+/*
+ * Compare decoded channel fields only.
+ * Structure padding and unmodeled image bytes are not compared.
+ */
+static int nf_channel_fields_equal(const struct nf_channel *a,
+                                   const struct nf_channel *b)
+{
+    return a->number == b->number
+        && a->empty == b->empty
+        && strcmp(a->name, b->name) == 0
+        && a->rx_hz == b->rx_hz
+        && a->tx_hz == b->tx_hz
+        && a->rx_tone == b->rx_tone
+        && a->tx_tone == b->tx_tone
+        && a->tx_power == b->tx_power
+        && a->modulation == b->modulation
+        && a->bandwidth == b->bandwidth
+        && strcmp(a->groups, b->groups) == 0
+        && a->flags_raw == b->flags_raw;
+}
+
 int nf_channel_to_image(struct nf_image *img, const struct nf_channel *ch)
 {
-    if (ch->number < -1 || ch->number > NF_NUM_CHANNELS)
+    uint8_t *block;
+    struct nf_channel existing;
+
+    if (!img || !ch || ch->number < -1 || ch->number > NF_NUM_CHANNELS)
         return -1;
-    return nf_channel_encode(ch, img->endian, img->data + channel_offset(ch->number));
+    block = img->data + channel_offset(ch->number);
+
+    /*
+     * Preserve the complete original record when none of its
+     * decoded fields has changed (padding / reserved bytes survive).
+     */
+    if (nf_channel_decode(block, img->endian, &existing) == 0) {
+        existing.number = ch->number;
+        if (nf_channel_fields_equal(&existing, ch))
+            return 0;
+    }
+
+    return nf_channel_encode(ch, img->endian, block);
 }
 
 void nf_tone_format(uint16_t word, char *buf, size_t buflen)

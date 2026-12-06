@@ -69,6 +69,29 @@ static void ch_to_raw(uint8_t *raw, const struct cps_channel *in)
 	tyt_write_name(raw + 0x20, 16, in->name);
 }
 
+/*
+ * Compare decoded channel fields only.
+ * Unmodeled image bytes are intentionally ignored.
+ */
+static int ch_fields_equal(const struct cps_channel *a, const struct cps_channel *b)
+{
+	return a->number == b->number
+		&& strcmp(a->name, b->name) == 0
+		&& a->rx_hz == b->rx_hz
+		&& a->tx_hz == b->tx_hz
+		&& a->rx_tone == b->rx_tone
+		&& a->tx_tone == b->tx_tone
+		&& a->modulation == b->modulation
+		&& a->bandwidth == b->bandwidth
+		&& a->tx_power == b->tx_power
+		&& a->rx_only == b->rx_only
+		&& a->color_code == b->color_code
+		&& a->timeslot == b->timeslot
+		&& a->contact == b->contact
+		&& a->scan_list == b->scan_list
+		&& a->rx_group == b->rx_group;
+}
+
 int tyt_cp_list_channels(const struct tyt_image *img, struct cps_channel *out, size_t cap)
 {
 	int n = 0;
@@ -114,6 +137,17 @@ int tyt_cp_put_channel(struct tyt_image *img, const struct cps_channel *in)
 				TYT_CHANNEL_SIZE);
 	if (!raw)
 		return -1;
+	/*
+	 * Preserve the complete original record when none of its
+	 * decoded fields has changed (unmodeled bytes survive).
+	 */
+	if (ch_valid(raw)) {
+		struct cps_channel existing;
+
+		ch_from_raw(raw, in->number, &existing);
+		if (ch_fields_equal(&existing, in))
+			return 0;
+	}
 	ch_to_raw(raw, in);
 	return 0;
 }
@@ -170,6 +204,29 @@ int tyt_cp_put_contact(struct tyt_image *img, const struct cps_contact *in)
 				TYT_CONTACT_SIZE);
 	if (!raw)
 		return -1;
+
+	/* Preserve unmodeled contact bytes when decoded fields are unchanged. */
+	if (contact_valid(raw)) {
+		struct cps_contact existing;
+		uint8_t existing_type = tyt_get_bits(raw[3], 0, 2);
+
+		memset(&existing, 0, sizeof(existing));
+		existing.number = in->number;
+		existing.id = tyt_u24_le(raw);
+		if (existing_type == 1)
+			existing.type = 1;
+		else if (existing_type == 3)
+			existing.type = 2;
+		else
+			existing.type = 0;
+		tyt_read_name(raw + 4, 16, existing.name, sizeof(existing.name));
+		if (existing.number == in->number
+		    && existing.id == in->id
+		    && existing.type == in->type
+		    && strcmp(existing.name, in->name) == 0)
+			return 0;
+	}
+
 	memset(raw, 0, TYT_CONTACT_SIZE);
 	tyt_put_u24_le(raw, in->id);
 	if (in->type == 1)
@@ -386,6 +443,7 @@ int tyt_cp_put_scan_list(struct tyt_image *img, const struct cps_scan_list *in)
 {
 	uint8_t *raw;
 	int m;
+	int existed;
 
 	if (!img || !in || in->number < 1 || in->number > TYT_NUM_SCANLISTS)
 		return -1;
@@ -396,15 +454,27 @@ int tyt_cp_put_scan_list(struct tyt_image *img, const struct cps_scan_list *in)
 				TYT_SCANLIST_SIZE);
 	if (!raw)
 		return -1;
-	memset(raw, 0, TYT_SCANLIST_SIZE);
+
+	/*
+	 * Initialize newly allocated records only.
+	 * Preserve unmodeled settings (priority/hold/…) in existing lists.
+	 */
+	existed = scan_valid(raw);
+	if (!existed) {
+		memset(raw, 0, TYT_SCANLIST_SIZE);
+		tyt_put_u16_le(raw + 0x20, 0xffff);
+		tyt_put_u16_le(raw + 0x22, 0xffff);
+		tyt_put_u16_le(raw + 0x24, 0xffff);
+		raw[0x26] = 0xf1;
+		raw[0x27] = 500 / 25; /* hold time */
+		raw[0x28] = 2000 / 250; /* priority sample */
+		raw[0x29] = 0xff;
+	}
+
 	tyt_write_name(raw, 16, in->name);
-	tyt_put_u16_le(raw + 0x20, 0xffff);
-	tyt_put_u16_le(raw + 0x22, 0xffff);
-	tyt_put_u16_le(raw + 0x24, 0xffff);
-	raw[0x26] = 0xf1;
-	raw[0x27] = 500 / 25; /* hold time */
-	raw[0x28] = 2000 / 250; /* priority sample */
-	raw[0x29] = 0xff;
+
+	/* Reset only the channel membership field. */
+	memset(raw + 0x2a, 0, TYT_SCAN_MEMBERS * 2);
 	for (m = 0; m < in->nmembers && m < TYT_SCAN_MEMBERS; m++) {
 		if (in->members[m] < 1)
 			continue;
