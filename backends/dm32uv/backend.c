@@ -356,10 +356,69 @@ static int dm_put_channel(struct cps_session *s, const struct cps_channel *in)
 	return priv ? dm_cp_put_channel(&priv->image, in) : -1;
 }
 
+static int dm_list_contacts(struct cps_session *s, struct cps_contact *out,
+			    size_t cap)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_list_contacts(&priv->image, out, cap) : -1;
+}
+
+static int dm_put_contact(struct cps_session *s, const struct cps_contact *in)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_put_contact(&priv->image, in) : -1;
+}
+
+static int dm_list_zones(struct cps_session *s, struct cps_zone *out, size_t cap)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_list_zones(&priv->image, out, cap) : -1;
+}
+
+static int dm_get_zone(struct cps_session *s, int number, struct cps_zone *out)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_get_zone(&priv->image, number, out) : -1;
+}
+
+static int dm_put_zone(struct cps_session *s, const struct cps_zone *in)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_put_zone(&priv->image, in) : -1;
+}
+
+static int dm_list_scan_lists(struct cps_session *s, struct cps_scan_list *out,
+			      size_t cap)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_list_scan_lists(&priv->image, out, cap) : -1;
+}
+
+static int dm_put_scan_list(struct cps_session *s, const struct cps_scan_list *in)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_put_scan_list(&priv->image, in) : -1;
+}
+
+static int dm_list_rx_groups(struct cps_session *s, struct cps_rx_group *out,
+			     size_t cap)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_list_rx_groups(&priv->image, out, cap) : -1;
+}
+
+static int dm_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
+{
+	struct dm_priv *priv = dm_priv(s);
+	return priv ? dm_cp_put_rx_group(&priv->image, in) : -1;
+}
+
 const struct cps_backend cps_backend_dm32uv = {
 	.id = "dm32uv",
 	.display_name = "Baofeng DM-32UV",
-	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR,
+	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
+			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
+			CPS_CAP_RX_GROUPS,
 	.probe = dm_probe_wrap,
 	.open = dm_open_wrap,
 	.close = dm_close_wrap,
@@ -373,4 +432,13 @@ const struct cps_backend cps_backend_dm32uv = {
 	.list_channels = dm_list_channels,
 	.get_channel = dm_get_channel,
 	.put_channel = dm_put_channel,
+	.list_contacts = dm_list_contacts,
+	.put_contact = dm_put_contact,
+	.list_zones = dm_list_zones,
+	.get_zone = dm_get_zone,
+	.put_zone = dm_put_zone,
+	.list_scan_lists = dm_list_scan_lists,
+	.put_scan_list = dm_put_scan_list,
+	.list_rx_groups = dm_list_rx_groups,
+	.put_rx_group = dm_put_rx_group,
 };

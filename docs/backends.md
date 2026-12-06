@@ -14,7 +14,7 @@ reference).
 | `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
 | `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels, contacts, zones, scan, RX groups |
-| `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
+| `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
 
@@ -61,9 +61,12 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
 ### DM-32UV
 
-- Channel list/get/put only so far; zones/contacts/scan/RX groups are backlog
-  ([STATUS](STATUS.md#next-in-order)). Shares cable VID/PID `067b:23a3` with
-  DR-1801UV; Identify (`PSEARCH` vs `BF1801`).
+- Multi-block virtual banks (qdmr `DM32UVCodeplug`): contact index @`0xb000`
+  (inverted bitmap + sorted ID index), contacts @`0x44000` (170/block),
+  zones @`0x5c000` (28/block, 1-based channel indices), scan @`0x11000`,
+  RX groups @`0xf000` (member DMR IDs mapped to contact slots in the UI).
+  Shares cable VID/PID `067b:23a3` with DR-1801UV; Identify (`PSEARCH` vs
+  `BF1801`).
 
 ## Not covered yet
 

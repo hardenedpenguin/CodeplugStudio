@@ -29,6 +29,18 @@ static inline void dm_put_u32_le(uint8_t *p, uint32_t v)
 	p[3] = (uint8_t)((v >> 24) & 0xff);
 }
 
+static inline uint32_t dm_u24_le(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+}
+
+static inline void dm_put_u24_le(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v & 0xff);
+	p[1] = (uint8_t)((v >> 8) & 0xff);
+	p[2] = (uint8_t)((v >> 16) & 0xff);
+}
+
 static inline int dm_bit_get(const uint8_t *p, unsigned byte, unsigned bit)
 {
 	return (p[byte] >> bit) & 1;
