@@ -1,3 +1,17 @@
+codeplug-studio (0.1.0-1) unstable; urgency=medium
+
+  * Multi-radio milestone: Radioddity, OpenGD77/OpenUV380, DM-32UV, GD-73,
+    DR-1801UV, and OpenRTX backends alongside AnyTone / nicFW / TYT
+  * Master-detail editors for channels, contacts, zones, scan lists, RX
+    groups, and radio IDs; list Move up/down and drag-to-swap reorder
+  * AnyTone optional settings: bank editors, roaming dual-list, GPS roaming
+    zones, enum/bool/unit-aware widgets, channel admit criterion
+  * OpenRTX rtxlink/.rtxc/.orxcp support with M17 contacts/channels,
+    channel description/geo, and OBCF header settings
+  * Dedicated D868UVE / D6X2UV dump memmaps and optional-settings schemas
+
+ -- Jory A. Pratt (W5GLE) <geekypenguin@gmail.com>  Sun, 06 Dec 2026 12:05:47 -0600
+
 codeplug-studio (0.0.2-1) unstable; urgency=medium
 
   * GTK sidebar navigation (Memory / Digital / Radio) replacing top tabs

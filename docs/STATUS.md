@@ -10,7 +10,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 |------|-------------|
 | Repo | `/home/repos/CodeplugStudio` (open this as the Cursor workspace) |
 | Binary | `codeplug-studio` (local `make`) |
-| Version | `0.0.2` (`common/include/cps_version.h`) |
+| Version | `0.1.0` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
 | Last milestone | OpenRTX header settings + channel descr/geo |

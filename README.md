@@ -40,13 +40,13 @@ Full transport IDs, editor coverage, and gaps:
 From [Releases](https://github.com/hardenedpenguin/CodeplugStudio/releases):
 
 ```bash
-wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/codeplug-studio_0.0.2-1_amd64.deb
-sudo apt install ./codeplug-studio_0.0.2-1_amd64.deb
+wget https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/codeplug-studio_0.1.0-1_amd64.deb
+sudo apt install ./codeplug-studio_0.1.0-1_amd64.deb
 ```
 
-Transitional metapackages (same release): [`anytone`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/anytone_0.0.2-1_all.deb),
-[`nicfw`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/nicfw_0.0.2-1_all.deb).
-Checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.0.2/SHA256SUMS).
+Transitional metapackages (same release): [`anytone`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/anytone_0.1.0-1_all.deb),
+[`nicfw`](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/nicfw_0.1.0-1_all.deb).
+Checksums: [SHA256SUMS](https://github.com/hardenedpenguin/CodeplugStudio/releases/download/v0.1.0/SHA256SUMS).
 
 ### Hardened Penguin APT
 
