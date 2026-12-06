@@ -92,6 +92,16 @@ typedef struct {
 	AdwSwitchRow *menu_password;
 	AdwSwitchRow *menu_display_mode;
 	AdwSwitchRow *menu_radio_prog;
+	AdwSwitchRow *menu_gps;
+	AdwSwitchRow *menu_recording;
+	AdwSwitchRow *menu_group_call_match;
+	AdwSwitchRow *menu_private_call_match;
+	AdwSwitchRow *menu_hangtime_item;
+	AdwSwitchRow *menu_tx_mode;
+	AdwSwitchRow *menu_zone_settings;
+	AdwSwitchRow *menu_new_zone;
+	AdwSwitchRow *menu_edit_zone;
+	AdwSwitchRow *menu_new_scan_list;
 	AdwComboRow *side_btn1_short;
 	AdwComboRow *side_btn1_long;
 	AdwComboRow *side_btn2_short;
@@ -488,6 +498,16 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 	MENU_SW(menu_password);
 	MENU_SW(menu_display_mode);
 	MENU_SW(menu_radio_prog);
+	MENU_SW(menu_gps);
+	MENU_SW(menu_recording);
+	MENU_SW(menu_group_call_match);
+	MENU_SW(menu_private_call_match);
+	MENU_SW(menu_hangtime_item);
+	MENU_SW(menu_tx_mode);
+	MENU_SW(menu_zone_settings);
+	MENU_SW(menu_new_zone);
+	MENU_SW(menu_edit_zone);
+	MENU_SW(menu_new_scan_list);
 #undef MENU_SW
 
 	if (st->session->backend->put_settings(st->session, &s) != 0) {
@@ -656,6 +676,20 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->menu_display_mode = switch_row(g, "Display mode", s->menu_display_mode);
 	form->menu_radio_prog =
 		switch_row(g, "Program radio", s->menu_radio_prog);
+	form->menu_gps = switch_row(g, "GPS settings", s->menu_gps);
+	form->menu_recording = switch_row(g, "Recording", s->menu_recording);
+	form->menu_group_call_match =
+		switch_row(g, "Group call match", s->menu_group_call_match);
+	form->menu_private_call_match =
+		switch_row(g, "Private call match", s->menu_private_call_match);
+	form->menu_hangtime_item =
+		switch_row(g, "Menu hang-time item", s->menu_hangtime_item);
+	form->menu_tx_mode = switch_row(g, "TX mode", s->menu_tx_mode);
+	form->menu_zone_settings = switch_row(g, "Zone settings", s->menu_zone_settings);
+	form->menu_new_zone = switch_row(g, "New zone", s->menu_new_zone);
+	form->menu_edit_zone = switch_row(g, "Edit zone", s->menu_edit_zone);
+	form->menu_new_scan_list =
+		switch_row(g, "New scan list", s->menu_new_scan_list);
 }
 
 static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,

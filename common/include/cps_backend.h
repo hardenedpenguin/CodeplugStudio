@@ -166,6 +166,17 @@ struct cps_settings {
 	uint8_t menu_password;
 	uint8_t menu_display_mode;
 	uint8_t menu_radio_prog; /* show; image bit is inverted */
+	/* UV380/UV390 / MD-2017 extras (same menu block) */
+	uint8_t menu_gps; /* show; image bit inverted */
+	uint8_t menu_recording;
+	uint8_t menu_group_call_match;
+	uint8_t menu_private_call_match;
+	uint8_t menu_hangtime_item;
+	uint8_t menu_tx_mode;
+	uint8_t menu_zone_settings;
+	uint8_t menu_new_zone;
+	uint8_t menu_edit_zone;
+	uint8_t menu_new_scan_list;
 
 	/* TYT side buttons @ 0x002100 (qdmr ButtonAction codes) */
 	uint8_t side_btn1_short;

@@ -165,6 +165,16 @@ int tyt_settings_from_image(const struct tyt_image *img, struct cps_settings *ou
 			out->menu_password = tyt_get_bits(menu[0x04], 0, 1);
 			out->menu_display_mode = tyt_get_bits(menu[0x04], 1, 1);
 			out->menu_radio_prog = tyt_get_bits(menu[0x04], 2, 1) ? 0 : 1;
+			out->menu_gps = tyt_get_bits(menu[0x04], 3, 1) ? 0 : 1;
+			out->menu_recording = tyt_get_bits(menu[0x04], 5, 1);
+			out->menu_group_call_match = tyt_get_bits(menu[0x05], 2, 1);
+			out->menu_private_call_match = tyt_get_bits(menu[0x05], 3, 1);
+			out->menu_hangtime_item = tyt_get_bits(menu[0x05], 4, 1);
+			out->menu_tx_mode = tyt_get_bits(menu[0x05], 5, 1);
+			out->menu_zone_settings = tyt_get_bits(menu[0x05], 6, 1);
+			out->menu_new_zone = tyt_get_bits(menu[0x05], 7, 1);
+			out->menu_edit_zone = tyt_get_bits(menu[0x06], 0, 1);
+			out->menu_new_scan_list = tyt_get_bits(menu[0x06], 1, 1);
 		}
 	}
 
@@ -364,6 +374,16 @@ int tyt_settings_to_image(struct tyt_image *img, const struct cps_settings *in)
 			tyt_set_bits(&menu[0x04], 0, 1, in->menu_password ? 1 : 0);
 			tyt_set_bits(&menu[0x04], 1, 1, in->menu_display_mode ? 1 : 0);
 			tyt_set_bits(&menu[0x04], 2, 1, in->menu_radio_prog ? 0 : 1);
+			tyt_set_bits(&menu[0x04], 3, 1, in->menu_gps ? 0 : 1);
+			tyt_set_bits(&menu[0x04], 5, 1, in->menu_recording ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 2, 1, in->menu_group_call_match ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 3, 1, in->menu_private_call_match ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 4, 1, in->menu_hangtime_item ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 5, 1, in->menu_tx_mode ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 6, 1, in->menu_zone_settings ? 1 : 0);
+			tyt_set_bits(&menu[0x05], 7, 1, in->menu_new_zone ? 1 : 0);
+			tyt_set_bits(&menu[0x06], 0, 1, in->menu_edit_zone ? 1 : 0);
+			tyt_set_bits(&menu[0x06], 1, 1, in->menu_new_scan_list ? 1 : 0);
 		}
 	}
 
