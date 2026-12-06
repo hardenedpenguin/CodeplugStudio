@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Channel + zone list drag-and-drop reorder |
+| Last milestone | Contact list move / drag-and-drop reorder |
 
 ## Done
 
@@ -83,6 +83,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **OpenRTX channel digital editor** — FM/DMR/M17 + power; CC/TS/RX-only/contact; scan-list & RX-group index spins (OBCF has no membership banks)
 - [x] **Zone drag-reorder** — drag a zone row onto another to swap slots (alongside Move up/down)
 - [x] **Channel drag-reorder** — same drag-to-swap pattern on the channel list
+- [x] **Contact move / drag-reorder** — Move up/down + drag-to-swap via list+put (no get_contact)
 
 ## Next (in order)
 

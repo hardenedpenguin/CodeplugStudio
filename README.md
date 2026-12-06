@@ -12,7 +12,7 @@ contacts, zones, settings, …).
 
 | Backend | Radios | Format |
 |---------|--------|--------|
-| **anytone** | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV | `.atcp` |
+| **anytone** | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | `.atcp` |
 | **nicfw** | TIDRADIO TD-H3 (nicFW) | `.h3cp` |
 | **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | `.tytcp` / `.rdt` |
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
@@ -20,6 +20,7 @@ contacts, zones, settings, …).
 | **dm32uv** | Baofeng DM-32UV | `.d32cp` |
 | **gd73** | Radioddity GD-73 | `.g73cp` |
 | **dr1801uv** | Baofeng / BTECH DR-1801UV | `.d18cp` |
+| **openrtx** | OpenRTX firmware (rtxlink) | `.rtxc` / `.orxcp` |
 
 Full transport IDs, editor coverage, and gaps:
 [docs/backends.md](docs/backends.md).
