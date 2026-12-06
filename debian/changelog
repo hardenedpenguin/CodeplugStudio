@@ -1,3 +1,10 @@
+codeplug-studio (0.1.3-1) unstable; urgency=medium
+
+  * Build release/CI .deb packages on Debian Trixie so libc6 Depends work on
+    Debian 13 (ubuntu-latest builds required glibc 2.42 and would not upgrade)
+
+ -- Jory A. Pratt (W5GLE) <geekypenguin@gmail.com>  Sun, 06 Dec 2026 13:06:59 -0600
+
 codeplug-studio (0.1.2-1) unstable; urgency=medium
 
   * Include .rfcp in the GTK Open dialog filter

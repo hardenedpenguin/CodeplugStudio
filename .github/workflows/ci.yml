@@ -16,28 +16,50 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Debian build dependencies
+      - name: Build and lint package on Debian Trixie
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            debhelper \
-            devscripts \
-            fakeroot \
-            lintian \
-            pkg-config \
-            libgtk-4-dev \
-            libadwaita-1-dev \
-            libusb-1.0-0-dev
-
-      - name: Build and lint package
-        run: make lint
+          set -euo pipefail
+          mkdir -p "$HOME/cps-deb-out" build
+          # Mount output at /build first, then nest the source at /build/src.
+          docker run --rm \
+            -v "$HOME/cps-deb-out":/build \
+            -v "$PWD":/build/src:ro \
+            -w /build/src \
+            debian:trixie \
+            bash -lc '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential \
+                debhelper \
+                devscripts \
+                fakeroot \
+                lintian \
+                pkg-config \
+                libgtk-4-dev \
+                libadwaita-1-dev \
+                libusb-1.0-0-dev \
+                ca-certificates
+              cp -a /build/src /build/work
+              cd /build/work
+              make lint
+              ls -la /build/codeplug-studio_*
+            '
+          cp "$HOME"/cps-deb-out/codeplug-studio_*.deb build/
+          ls -la build/
+          depends=$(dpkg-deb -f build/codeplug-studio_*.deb Depends)
+          echo "Depends: $depends"
+          if echo "$depends" | grep -Eq 'libc6 \(>= 2\.(4[2-9]|[5-9][0-9])'; then
+            echo "::error::Package Depends on libc6 newer than Debian Trixie (2.41)."
+            exit 1
+          fi
 
       - name: Verify desktop launcher and icon in package
         run: |
-          deb=$(ls -1 ../codeplug-studio_*.deb | head -1)
+          deb=$(ls -1 build/codeplug-studio_*.deb | head -1)
           echo "Inspecting $deb"
-          dpkg-deb -c "$deb" | grep -E 'share/applications/codeplug-studio\.desktop|share/icons/hicolor/.*/codeplug-studio\.(svg|png)' 
+          dpkg-deb -c "$deb" | grep -E 'share/applications/codeplug-studio\.desktop|share/icons/hicolor/.*/codeplug-studio\.(svg|png)'
           tmp=$(mktemp -d)
           dpkg-deb -x "$deb" "$tmp"
           grep -E '^Exec=codeplug-studio ui' "$tmp/usr/share/applications/codeplug-studio.desktop"
@@ -45,12 +67,6 @@ jobs:
           test -f "$tmp/usr/share/icons/hicolor/scalable/apps/codeplug-studio.svg"
           test -f "$tmp/usr/share/icons/hicolor/128x128/apps/codeplug-studio.png"
           echo "Desktop entry and icons OK"
-
-      - name: Collect .deb for artifact
-        run: |
-          mkdir -p build
-          cp ../*.deb build/
-          ls -la build/
 
       - uses: actions/upload-artifact@v4
         with:
