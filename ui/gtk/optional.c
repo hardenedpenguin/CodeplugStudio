@@ -14,10 +14,15 @@ typedef struct {
 	GtkWidget *apply;
 	char **section_names;
 	int nsections;
-	/* Parallel field widgets for current section object */
+	/* Parallel field widgets for current section object / bank element */
 	char **field_keys;
 	GtkWidget **field_widgets;
 	int nfields;
+	/* Bank/array editing */
+	int is_bank;
+	int bank_index;
+	GtkListBox *bank_list;
+	GtkWidget *bank_detail; /* right pane for selected slot fields */
 } OptionalPage;
 
 static void free_field_editors(OptionalPage *page)
@@ -35,43 +40,19 @@ static void clear_fields_host(OptionalPage *page)
 	while ((child = gtk_widget_get_first_child(page->fields_host)) != NULL)
 		gtk_box_remove(GTK_BOX(page->fields_host), child);
 	free_field_editors(page);
+	page->bank_list = NULL;
+	page->bank_detail = NULL;
+	page->is_bank = 0;
+	page->bank_index = -1;
 }
 
-static void rebuild_section_fields(OptionalPage *page)
+static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 {
-	guint sel;
-	cJSON *section;
 	GtkWidget *cols, *left, *right;
 	int n = 0;
 	int cap = 0;
 
-	clear_fields_host(page);
-	if (!page->root || page->nsections == 0)
-		return;
-
-	sel = gtk_drop_down_get_selected(page->section);
-	if (sel >= (guint)page->nsections)
-		return;
-	section = cJSON_GetObjectItemCaseSensitive(page->root, page->section_names[sel]);
-	if (!section) {
-		gtk_box_append(GTK_BOX(page->fields_host),
-			       gtk_label_new("Section missing from optional settings."));
-		return;
-	}
-	if (cJSON_IsArray(section)) {
-		gtk_box_append(
-			GTK_BOX(page->fields_host),
-			gtk_label_new(
-				"This section is a bank/array. Edit via JSON export/import for now."));
-		return;
-	}
-	if (!cJSON_IsObject(section)) {
-		gtk_box_append(GTK_BOX(page->fields_host),
-			       gtk_label_new("Unsupported section type."));
-		return;
-	}
-
-	for (cJSON *it = section->child; it; it = it->next)
+	for (cJSON *it = obj->child; it; it = it->next)
 		cap++;
 	page->field_keys = g_new0(char *, (gsize)(cap > 0 ? cap : 1));
 	page->field_widgets = g_new0(GtkWidget *, (gsize)(cap > 0 ? cap : 1));
@@ -88,9 +69,9 @@ static void rebuild_section_fields(OptionalPage *page)
 	gtk_widget_set_hexpand(right, TRUE);
 	gtk_box_append(GTK_BOX(cols), left);
 	gtk_box_append(GTK_BOX(cols), right);
-	gtk_box_append(GTK_BOX(page->fields_host), cols);
+	gtk_box_append(GTK_BOX(host), cols);
 
-	for (cJSON *it = section->child; it; it = it->next) {
+	for (cJSON *it = obj->child; it; it = it->next) {
 		GtkWidget *grid, *label, *editor;
 		char buf[64];
 		int grid_row;
@@ -122,7 +103,7 @@ static void rebuild_section_fields(OptionalPage *page)
 			gtk_editable_set_text(GTK_EDITABLE(editor),
 					      it->valuestring ? it->valuestring : "");
 		} else {
-			editor = gtk_label_new("(nested — use JSON export)");
+			editor = gtk_label_new("(nested — skip)");
 		}
 
 		gtk_widget_set_hexpand(editor, TRUE);
@@ -134,8 +115,222 @@ static void rebuild_section_fields(OptionalPage *page)
 	}
 
 	if (page->nfields == 0)
+		gtk_box_append(GTK_BOX(host),
+			       gtk_label_new("No editable fields in this item."));
+}
+
+static void apply_fields_to_object(OptionalPage *page, cJSON *obj)
+{
+	for (int i = 0; i < page->nfields; i++) {
+		cJSON *old = cJSON_GetObjectItemCaseSensitive(obj, page->field_keys[i]);
+		GtkWidget *w = page->field_widgets[i];
+		const char *text;
+
+		if (!old || !w)
+			continue;
+		if (GTK_IS_DROP_DOWN(w) && cJSON_IsBool(old)) {
+			cJSON_SetBoolValue(old,
+					   gtk_drop_down_get_selected(GTK_DROP_DOWN(w)) ? 1
+											: 0);
+		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old)) {
+			double v = 0;
+			text = gtk_editable_get_text(GTK_EDITABLE(w));
+			if (sscanf(text, "%lf", &v) == 1)
+				cJSON_SetNumberValue(old, v);
+		} else if (GTK_IS_EDITABLE(w) && cJSON_IsString(old)) {
+			text = gtk_editable_get_text(GTK_EDITABLE(w));
+			cJSON_SetValuestring(old, text ? text : "");
+		}
+	}
+}
+
+static void sync_roaming_bitmap(OptionalPage *page, const char *section_name, int index)
+{
+	cJSON *bmp = NULL;
+	char key[64];
+	cJSON *bit;
+
+	if (!page->root || index < 0)
+		return;
+	if (g_ascii_strcasecmp(section_name, "Roaming channel") == 0) {
+		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel bitmap");
+		snprintf(key, sizeof(key), "Roaming channel bit [%d]", index);
+	} else if (g_ascii_strcasecmp(section_name, "Roaming zone") == 0) {
+		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming zone bitmap");
+		snprintf(key, sizeof(key), "Roaming zone enable bit [%d]", index);
+	} else {
+		return;
+	}
+	if (!bmp || !cJSON_IsObject(bmp))
+		return;
+	bit = cJSON_GetObjectItemCaseSensitive(bmp, key);
+	if (bit && cJSON_IsNumber(bit))
+		cJSON_SetNumberValue(bit, 1);
+}
+
+static const char *bank_item_label(cJSON *item, int index, char *buf, size_t buf_sz)
+{
+	cJSON *name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
+	const char *n = (name && cJSON_IsString(name) && name->valuestring &&
+			 name->valuestring[0])
+				? name->valuestring
+				: "(empty)";
+	snprintf(buf, buf_sz, "#%03d  %s", index + 1, n);
+	return buf;
+}
+
+static void show_bank_item(OptionalPage *page, cJSON *arr, int index)
+{
+	GtkWidget *child;
+	cJSON *item;
+
+	if (!page->bank_detail)
+		return;
+
+	while ((child = gtk_widget_get_first_child(page->bank_detail)) != NULL)
+		gtk_box_remove(GTK_BOX(page->bank_detail), child);
+	free_field_editors(page);
+
+	page->bank_index = index;
+	item = cJSON_GetArrayItem(arr, index);
+	if (!item || !cJSON_IsObject(item)) {
+		gtk_box_append(GTK_BOX(page->bank_detail),
+			       gtk_label_new("Select a bank slot to edit."));
+		return;
+	}
+	fill_object_editors(page, item, page->bank_detail);
+}
+
+static void on_bank_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+{
+	OptionalPage *page = data;
+	guint sel;
+	cJSON *section;
+	int index;
+	(void)box;
+
+	if (!page || !row || !page->root || page->nsections == 0)
+		return;
+	sel = gtk_drop_down_get_selected(page->section);
+	if (sel >= (guint)page->nsections)
+		return;
+	section = cJSON_GetObjectItemCaseSensitive(page->root, page->section_names[sel]);
+	if (!section || !cJSON_IsArray(section))
+		return;
+	index = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "bank-index"));
+	show_bank_item(page, section, index);
+}
+
+static void rebuild_bank_section(OptionalPage *page, cJSON *arr)
+{
+	GtkWidget *paned, *scroller;
+	int n = cJSON_GetArraySize(arr);
+	int prefer = -1;
+
+	page->is_bank = 1;
+	paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_hexpand(paned, TRUE);
+	gtk_widget_set_vexpand(paned, TRUE);
+	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	gtk_box_append(GTK_BOX(page->fields_host), paned);
+
+	scroller = gtk_scrolled_window_new();
+	gtk_widget_set_size_request(scroller, 220, -1);
+	gtk_widget_set_vexpand(scroller, TRUE);
+	page->bank_list = GTK_LIST_BOX(gtk_list_box_new());
+	gtk_list_box_set_selection_mode(page->bank_list, GTK_SELECTION_SINGLE);
+	gtk_widget_add_css_class(GTK_WIDGET(page->bank_list), "boxed-list");
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller),
+				      GTK_WIDGET(page->bank_list));
+	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
+
+	page->bank_detail = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	gtk_widget_set_hexpand(page->bank_detail, TRUE);
+	gtk_widget_set_vexpand(page->bank_detail, TRUE);
+	gtk_paned_set_end_child(GTK_PANED(paned), page->bank_detail);
+
+	for (int i = 0; i < n; i++) {
+		cJSON *item = cJSON_GetArrayItem(arr, i);
+		char line[80];
+		GtkWidget *row, *label;
+		cJSON *name;
+
+		bank_item_label(item, i, line, sizeof(line));
+		row = gtk_list_box_row_new();
+		label = gtk_label_new(line);
+		gtk_label_set_xalign(GTK_LABEL(label), 0);
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+		g_object_set_data(G_OBJECT(row), "bank-index", GINT_TO_POINTER(i));
+		gtk_list_box_append(page->bank_list, row);
+
+		name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
+		if (prefer < 0 && name && cJSON_IsString(name) && name->valuestring &&
+		    name->valuestring[0])
+			prefer = i;
+	}
+
+	g_signal_connect(page->bank_list, "row-selected", G_CALLBACK(on_bank_row_selected),
+			 page);
+
+	if (n == 0) {
+		gtk_box_append(GTK_BOX(page->bank_detail), gtk_label_new("Empty bank."));
+	} else {
+		int pick = prefer >= 0 ? prefer : 0;
+		GtkListBoxRow *row = gtk_list_box_get_row_at_index(page->bank_list, pick);
+		if (row)
+			gtk_list_box_select_row(page->bank_list, row);
+		else
+			gtk_box_append(GTK_BOX(page->bank_detail),
+				       gtk_label_new("Select a bank slot to edit."));
+	}
+}
+
+static void rebuild_section_fields(OptionalPage *page)
+{
+	guint sel;
+	cJSON *section;
+
+	clear_fields_host(page);
+	if (!page->root || page->nsections == 0)
+		return;
+
+	sel = gtk_drop_down_get_selected(page->section);
+	if (sel >= (guint)page->nsections)
+		return;
+	section = cJSON_GetObjectItemCaseSensitive(page->root, page->section_names[sel]);
+	if (!section) {
 		gtk_box_append(GTK_BOX(page->fields_host),
-			       gtk_label_new("No editable fields in this section."));
+			       gtk_label_new("Section missing from optional settings."));
+		return;
+	}
+	if (cJSON_IsArray(section)) {
+		rebuild_bank_section(page, section);
+		return;
+	}
+	if (!cJSON_IsObject(section)) {
+		gtk_box_append(GTK_BOX(page->fields_host),
+			       gtk_label_new("Unsupported section type."));
+		return;
+	}
+
+	/* Huge bitmaps are unwieldy as flat grids — hint instead. */
+	{
+		int nfields = 0;
+		for (cJSON *it = section->child; it; it = it->next)
+			nfields++;
+		if (nfields > 80) {
+			char msg[160];
+			snprintf(msg, sizeof(msg),
+				 "This section has %d fields (bitmap/bank flags). "
+				 "Edit roaming channels/zones in their bank sections; "
+				 "bits are set automatically on Apply.",
+				 nfields);
+			gtk_box_append(GTK_BOX(page->fields_host), gtk_label_new(msg));
+			return;
+		}
+	}
+
+	fill_object_editors(page, section, page->fields_host);
 }
 
 static void on_section_changed(GObject *obj, GParamSpec *pspec, gpointer data)
@@ -163,29 +358,45 @@ static void on_optional_apply(GtkButton *btn, gpointer data)
 	if (sel >= (guint)page->nsections)
 		return;
 	section = cJSON_GetObjectItemCaseSensitive(page->root, page->section_names[sel]);
-	if (!section || !cJSON_IsObject(section)) {
-		cps_gtk_toast(st, "This section cannot be edited here");
+	if (!section) {
+		cps_gtk_toast(st, "Section missing");
 		return;
 	}
 
-	for (int i = 0; i < page->nfields; i++) {
-		cJSON *old = cJSON_GetObjectItemCaseSensitive(section, page->field_keys[i]);
-		GtkWidget *w = page->field_widgets[i];
-		const char *text;
-
-		if (!old || !w)
-			continue;
-		if (GTK_IS_DROP_DOWN(w) && cJSON_IsBool(old)) {
-			cJSON_SetBoolValue(old, gtk_drop_down_get_selected(GTK_DROP_DOWN(w)) ? 1 : 0);
-		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old)) {
-			double v = 0;
-			text = gtk_editable_get_text(GTK_EDITABLE(w));
-			if (sscanf(text, "%lf", &v) == 1)
-				cJSON_SetNumberValue(old, v);
-		} else if (GTK_IS_EDITABLE(w) && cJSON_IsString(old)) {
-			text = gtk_editable_get_text(GTK_EDITABLE(w));
-			cJSON_SetValuestring(old, text ? text : "");
+	if (cJSON_IsArray(section)) {
+		cJSON *item;
+		if (page->bank_index < 0 || page->nfields == 0) {
+			cps_gtk_toast(st, "Select a bank slot to edit");
+			return;
 		}
+		item = cJSON_GetArrayItem(section, page->bank_index);
+		if (!item || !cJSON_IsObject(item)) {
+			cps_gtk_toast(st, "Invalid bank slot");
+			return;
+		}
+		apply_fields_to_object(page, item);
+		sync_roaming_bitmap(page, page->section_names[sel], page->bank_index);
+		/* Refresh list label for this slot. */
+		if (page->bank_list) {
+			GtkListBoxRow *row =
+				gtk_list_box_get_row_at_index(page->bank_list, page->bank_index);
+			if (row) {
+				char line[80];
+				GtkWidget *label = gtk_list_box_row_get_child(row);
+				bank_item_label(item, page->bank_index, line, sizeof(line));
+				if (GTK_IS_LABEL(label))
+					gtk_label_set_text(GTK_LABEL(label), line);
+			}
+		}
+	} else if (cJSON_IsObject(section)) {
+		if (page->nfields == 0) {
+			cps_gtk_toast(st, "This section cannot be edited here");
+			return;
+		}
+		apply_fields_to_object(page, section);
+	} else {
+		cps_gtk_toast(st, "This section cannot be edited here");
+		return;
 	}
 
 	printed = cJSON_PrintUnformatted(page->root);
@@ -220,7 +431,6 @@ static void free_optional_page(gpointer data)
 
 static int section_sort_key(const char *name)
 {
-	/* Prefer APRS/GPS/Boot/General near the top of the dropdown. */
 	if (g_ascii_strncasecmp(name, "APRS", 4) == 0)
 		return 0;
 	if (g_ascii_strncasecmp(name, "GPS", 3) == 0)
@@ -261,7 +471,8 @@ void cps_gtk_optional_reload(AppState *st)
 	if (!st->session || !st->session->backend ||
 	    !st->session->backend->get_optional_json) {
 		gtk_box_append(GTK_BOX(st->optional_host),
-			       gtk_label_new("Radio settings (APRS/GPS/Boot/…) need an AnyTone codeplug."));
+			       gtk_label_new(
+				       "Radio settings (APRS/GPS/Boot/…) need an AnyTone codeplug."));
 		return;
 	}
 
@@ -288,6 +499,7 @@ void cps_gtk_optional_reload(AppState *st)
 	page = g_malloc0(sizeof(*page));
 	page->st = st;
 	page->root = root;
+	page->bank_index = -1;
 	g_object_set_data_full(G_OBJECT(st->optional_host), "optional-page", page,
 			       free_optional_page);
 
@@ -309,8 +521,8 @@ void cps_gtk_optional_reload(AppState *st)
 
 	hint = gtk_label_new(
 		"AnyTone radio settings (General, Boot, APRS, GPS, roaming, …). "
-		"Pick a section below. Object fields are editable here; bank/array "
-		"sections still need JSON export.");
+		"Pick a section; bank sections (e.g. Roaming channel) use a slot list "
+		"plus Apply. Roaming bitmaps update when you Apply a bank slot.");
 	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
 	gtk_widget_set_margin_bottom(hint, 8);
 	gtk_box_append(GTK_BOX(st->optional_host), hint);
