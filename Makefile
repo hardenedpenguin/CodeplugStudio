@@ -34,7 +34,13 @@ RADIODDITY_SRCS = backends/radioddity/backend.c \
 	backends/radioddity/image.c \
 	backends/radioddity/codeplug.c \
 	backends/radioddity/util.c
-BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS)
+OPENGD77_SRCS = backends/opengd77/backend.c \
+	backends/opengd77/protocol.c \
+	backends/opengd77/image.c \
+	backends/opengd77/codeplug.c \
+	backends/opengd77/util.c
+BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
+	$(OPENGD77_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -70,6 +76,7 @@ backends/nicfw/%.o: CPPFLAGS += -Ibackends/nicfw/include
 backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
 backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
 backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
+backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c

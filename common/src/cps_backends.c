@@ -11,12 +11,14 @@ extern const struct cps_backend cps_backend_anytone;
 extern const struct cps_backend cps_backend_nicfw;
 extern const struct cps_backend cps_backend_tyt;
 extern const struct cps_backend cps_backend_radioddity;
+extern const struct cps_backend cps_backend_opengd77;
 
 static const struct cps_backend *const g_backends[] = {
 	&cps_backend_anytone,
 	&cps_backend_nicfw,
 	&cps_backend_tyt,
 	&cps_backend_radioddity,
+	&cps_backend_opengd77,
 	NULL,
 };
 
@@ -85,12 +87,14 @@ const struct cps_backend *cps_backend_autodetect(char *dev_out, size_t dev_out_s
 		 * open() already identifies — trust probe.
 		 *
 		 * Radioddity HID (15a2:0073) is unique to GD-77 / RD-5R CPS.
+		 * OpenGD77 serial (1fc9:0094) is unique to the OpenGD77 USB CDC.
 		 *
 		 * nicFW shares common FTDI/CH340 IDs with other gadgets, so still
 		 * confirm with ping/identify.
 		 */
 		if (strcmp((*p)->id, "anytone") == 0 || strcmp((*p)->id, "tyt") == 0 ||
-		    strcmp((*p)->id, "radioddity") == 0)
+		    strcmp((*p)->id, "radioddity") == 0 ||
+		    strcmp((*p)->id, "opengd77") == 0)
 			return *p;
 
 		if ((*p)->open(&s, dev_out) != 0)

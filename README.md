@@ -29,6 +29,7 @@ ham radio families, starting with:
 | **nicfw** | TIDRADIO TD-H3 (nicFW) | `.h3cp` |
 | **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | `.tytcp` / `.rdt` |
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
+| **opengd77** | OpenGD77 / OpenUV380 (GD-77, RD-5R, MD-UV380, …) | `.ogdcp` |
 
 More firmwares will plug in as backends become available.
 
