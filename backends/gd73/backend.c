@@ -237,6 +237,51 @@ static int gd_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return write_codeplug(priv->dev, &priv->image, cb, ud);
 }
 
+static int gd_preserve_contacts_from_radio(struct gd_priv *priv)
+{
+	uint32_t start, end, addr;
+
+	if (!priv || !priv->dev || !priv->image.have || !priv->image.data)
+		return -1;
+	start = GD73_ADDR_CONTACTS - (GD73_ADDR_CONTACTS % GD73_BLOCK);
+	end = GD73_ADDR_CONTACTS + GD73_CONTACT_BANK_SIZE;
+	end = (end + GD73_BLOCK - 1u) / GD73_BLOCK * GD73_BLOCK;
+	if (end > GD73_IMAGE_SIZE)
+		end = GD73_IMAGE_SIZE;
+
+	if (!priv->in_prog && gd73_enter_program(priv->dev) != 0)
+		return -1;
+	priv->in_prog = 1;
+	if (gd73_read_start(priv->dev) != 0)
+		return -1;
+	for (addr = start; addr < end; addr += GD73_BLOCK) {
+		if (gd73_read_block(priv->dev, addr, priv->image.data + addr) != 0) {
+			(void)gd73_read_finish(priv->dev);
+			return -1;
+		}
+	}
+	if (gd73_read_finish(priv->dev) != 0)
+		return -1;
+	return 0;
+}
+
+static int gd_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			  void *ud)
+{
+	struct gd_priv *priv = gd_priv(s);
+
+	if (!priv || !priv->dev || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "gd73: preserving radio contact DB (--no-contacts)\n");
+		if (gd_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "gd73: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return gd_write_all(s, cb, ud);
+}
+
 static int gd_import_file(struct cps_session *s, const char *path)
 {
 	struct gd_priv *priv = gd_priv(s);
@@ -362,6 +407,7 @@ const struct cps_backend cps_backend_gd73 = {
 	.identify = gd_identify,
 	.read_all = gd_read_all,
 	.write_all = gd_write_all,
+	.write_parts = gd_write_parts,
 	.import_file = gd_import_file,
 	.export_file = gd_export_file,
 	.write_allowed = gd_write_allowed,

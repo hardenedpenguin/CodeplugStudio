@@ -276,6 +276,60 @@ static int rd_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return 0;
 }
 
+static int rd_preserve_contacts_from_radio(struct rd_priv *priv)
+{
+	uint32_t addr, nbytes, read_addr, read_len, skip, off;
+	uint8_t *dst, *buf;
+	int nct;
+
+	if (!priv || !priv->dev.hid || !priv->image.have)
+		return -1;
+	nct = priv->image.model == RD_MODEL_RD5R ? RD_NUM_CONTACTS_RD5R
+						 : RD_NUM_CONTACTS_GD77;
+	addr = priv->image.model == RD_MODEL_RD5R ? RD_ADDR_CONTACTS_RD5R
+						  : RD_ADDR_CONTACTS_GD77;
+	nbytes = (uint32_t)nct * RD_CONTACT_SIZE;
+	dst = rd_image_ptr_mut(&priv->image, addr, nbytes);
+	if (!dst)
+		return -1;
+	read_addr = addr & ~31u;
+	skip = addr - read_addr;
+	read_len = (skip + nbytes + 31u) & ~31u;
+	buf = malloc(read_len);
+	if (!buf)
+		return -1;
+	if (!priv->dev.in_program && rd_enter_program(&priv->dev) != 0) {
+		free(buf);
+		return -1;
+	}
+	for (off = 0; off < read_len; off += 32) {
+		if (rd_read_blocks(&priv->dev, read_addr + off, buf + off, 32) != 0) {
+			free(buf);
+			return -1;
+		}
+	}
+	memcpy(dst, buf + skip, nbytes);
+	free(buf);
+	return 0;
+}
+
+static int rd_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			  void *ud)
+{
+	struct rd_priv *priv = rd_priv(s);
+
+	if (!priv || !priv->dev.hid || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "radioddity: preserving radio contact DB (--no-contacts)\n");
+		if (rd_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "radioddity: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return rd_write_all(s, cb, ud);
+}
+
 static int rd_import_file(struct cps_session *s, const char *path)
 {
 	struct rd_priv *priv = rd_priv(s);
@@ -487,6 +541,7 @@ const struct cps_backend cps_backend_radioddity = {
 	.identify = rd_identify,
 	.read_all = rd_read_all,
 	.write_all = rd_write_all,
+	.write_parts = rd_write_parts,
 	.import_file = rd_import_file,
 	.export_file = rd_export_file,
 	.write_allowed = rd_write_allowed,

@@ -75,9 +75,9 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   talkgroup object JSON or `id,name` CSV → new group contacts (skips existing IDs).
 - GTK Contacts → “Import talkgroups” (cache / download / file).
 - `copy-contacts -i SRC -o DST`: append missing contacts between same-family dumps.
-- `copy-channels` / `copy-zones`: overwrite destination channels or zones from a
-  source dump (same family / backend).
-- `restore --verify`: after write, re-read the radio and compare dump images.
+- `copy-channels` / `copy-zones` / `copy-scan-lists` / `copy-rx-groups`: overwrite
+  destination lists from a source dump (same family / backend).
+- `restore --verify` / GTK Write → “Write + verify”: re-read and compare dump images.
 - `import-repeaters -o DUMP (--lat/--lon | --grid) [--radius-km N] [--bands …] [--mode fm|dmr|all]`:
   Hearham.com repeater list (XDG-cached) filtered by distance/band/mode → new
   channel slots (skips duplicate RX/TX). GTK Channels → “Import repeaters…”.

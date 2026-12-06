@@ -443,12 +443,25 @@ static const char *guess_unit_suffix(const char *brief)
         return "×60 ms";
     if (strstr(brief, "multiples of 500ms") || strstr(brief, "multiples of 500 ms"))
         return "×500 ms";
+    if (strstr(brief, "multiples of 100ms") || strstr(brief, "multiples of 100 ms") ||
+        strstr(brief, "multiple of 100ms") || strstr(brief, "in multiples of 100ms"))
+        return "×100 ms";
+    if (strstr(brief, "multiples of 30s") || strstr(brief, "multiples of 30 s") ||
+        strstr(brief, "in multiples of 30s"))
+        return "×30 s";
+    if (strstr(brief, "multiple of 20ms") || strstr(brief, "multiples of 20ms") ||
+        strstr(brief, "multiples of 20 ms"))
+        return "×20 ms";
     if (strstr(brief, "multiples of 10ms") || strstr(brief, "multiples of 10 ms"))
         return "×10 ms";
+    if (strstr(brief, "Stored as 3s + n") || strstr(brief, "3s + n seconds"))
+        return "s (+3 base)";
     if (strstr(brief, "in Hz"))
         return "Hz";
     if (strstr(brief, "in ms"))
         return "ms";
+    if (strstr(brief, "in second") || strstr(brief, "interval in second"))
+        return "s";
     if (strstr(brief, "hang time in seconds") || strstr(brief, "hold time in seconds") ||
         strstr(brief, "duration in seconds") || strstr(brief, "delay in seconds") ||
         strstr(brief, "interval in seconds"))
@@ -479,6 +492,8 @@ static cJSON *build_element_choices(const struct at_element *e)
             }
         }
         unit = guess_unit_suffix(f->brief);
+        if (!unit && f->name && strstr(f->name, "Frequency"))
+            unit = "Hz";
         if (unit) {
             if (!units) {
                 units = cJSON_CreateObject();

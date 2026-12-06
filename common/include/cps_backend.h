@@ -206,6 +206,21 @@ struct cps_settings {
 		uint8_t message; /* 0=none, else 1-based message index */
 		uint16_t contact; /* 0=none, else 1-based contact index */
 	} onetouch[CPS_TYT_ONETOUCH];
+
+	/* nicFW extras (ignored by other backends) */
+	uint8_t ptt_mode;
+	uint8_t batt_style;
+	uint8_t sbar_style;
+	uint8_t af_filters;
+	uint8_t dimmer;
+	uint8_t noise_gate;
+	uint8_t auto_floor;
+	uint8_t lcd_inverted;
+	uint8_t pin_action;
+	uint8_t dual_watch_delay;
+	uint8_t sbar_always_on;
+	uint8_t tx_mod_meter;
+	uint8_t breathe;
 };
 
 struct cps_band_plan {

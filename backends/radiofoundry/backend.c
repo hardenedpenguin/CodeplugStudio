@@ -341,6 +341,57 @@ static int rf_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return write_segments(&priv->dev, &priv->image, cb, ud);
 }
 
+static int rf_preserve_contacts_from_radio(struct rf_priv *priv)
+{
+	uint32_t addr = OGD_ADDR_CONTACTS_UV380;
+	size_t nbytes = (size_t)OGD_NUM_CONTACTS * OGD_CONTACT_SIZE;
+	uint8_t *buf, *dst;
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if ((addr % OGD_BLOCK) != 0 || (nbytes % OGD_BLOCK) != 0)
+		return -1;
+	dst = ogd_image_ptr_mut(&priv->image, OGD_MEM_FLASH, addr, (uint32_t)nbytes);
+	if (!dst)
+		return -1;
+	buf = malloc(nbytes);
+	if (!buf)
+		return -1;
+	if (ogd_cps_begin_read(&priv->dev) != 0) {
+		free(buf);
+		return -1;
+	}
+	if (ogd_read_blocks(&priv->dev, OGD_FLASH, addr, buf, (int)nbytes) != 0) {
+		(void)ogd_cps_end(&priv->dev);
+		free(buf);
+		return -1;
+	}
+	if (ogd_cps_end(&priv->dev) != 0) {
+		free(buf);
+		return -1;
+	}
+	memcpy(dst, buf, nbytes);
+	free(buf);
+	return 0;
+}
+
+static int rf_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			  void *ud)
+{
+	struct rf_priv *priv = rf_priv(s);
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "radiofoundry: preserving radio contact DB (--no-contacts)\n");
+		if (rf_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "radiofoundry: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return rf_write_all(s, cb, ud);
+}
+
 static int rf_import_file(struct cps_session *s, const char *path)
 {
 	struct rf_priv *priv = rf_priv(s);
@@ -554,6 +605,7 @@ const struct cps_backend cps_backend_radiofoundry = {
 	.identify = rf_identify,
 	.read_all = rf_read_all,
 	.write_all = rf_write_all,
+	.write_parts = rf_write_parts,
 	.import_file = rf_import_file,
 	.export_file = rf_export_file,
 	.write_allowed = rf_write_allowed,

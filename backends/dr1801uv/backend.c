@@ -177,6 +177,45 @@ static int dr_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 				 map_progress, &pud);
 }
 
+static int dr_preserve_contacts_from_radio(struct dr_priv *priv)
+{
+	uint8_t *tmp;
+	struct prog_ud pud = { 0 };
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have || !priv->image.data)
+		return -1;
+	if ((uint64_t)DR_ADDR_CONTACT_BANK + DR_CONTACT_BANK_SIZE > DR_IMAGE_SIZE)
+		return -1;
+	tmp = malloc(DR_IMAGE_SIZE);
+	if (!tmp)
+		return -1;
+	if (dr_read_codeplug(&priv->dev, tmp, DR_IMAGE_SIZE, map_progress, &pud) != 0) {
+		free(tmp);
+		return -1;
+	}
+	memcpy(priv->image.data + DR_ADDR_CONTACT_BANK, tmp + DR_ADDR_CONTACT_BANK,
+	       DR_CONTACT_BANK_SIZE);
+	free(tmp);
+	return 0;
+}
+
+static int dr_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			  void *ud)
+{
+	struct dr_priv *priv = dr_priv(s);
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "dr1801uv: preserving radio contact DB (--no-contacts)\n");
+		if (dr_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "dr1801uv: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return dr_write_all(s, cb, ud);
+}
+
 static int dr_import_file(struct cps_session *s, const char *path)
 {
 	struct dr_priv *priv = dr_priv(s);
@@ -302,6 +341,7 @@ const struct cps_backend cps_backend_dr1801uv = {
 	.identify = dr_identify_wrap,
 	.read_all = dr_read_all,
 	.write_all = dr_write_all,
+	.write_parts = dr_write_parts,
 	.import_file = dr_import_file,
 	.export_file = dr_export_file,
 	.write_allowed = dr_write_allowed,

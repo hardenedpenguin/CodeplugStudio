@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Talkgroup import + GD-77 callsign DB + copy-contacts |
+| Last milestone | Hearham repeater import + selective I/O + dump merge tools |
 
 ## Done
 
@@ -102,18 +102,23 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **copy-contacts** — copy contacts between same-family dumps (`copy-contacts -i SRC -o DST`)
 - [x] **Radioddity GD-77 callsign DB** — HID banks 3/4, `ID-V001` header, max 10920 entries
 - [x] **Nearby repeater import** — Hearham.com directory; lat/lon or Maidenhead grid + radius/band/mode filters; GTK Channels “Import repeaters…” + CLI `import-repeaters`
+- [x] **copy-scan-lists / copy-rx-groups** — merge scan lists or RX groups between same-family dumps
+- [x] **GTK Write + verify** — optional post-write read-back compare (same idea as CLI `--verify`)
+- [x] **Selective restore across contact backends** — `--no-contacts` / `write_parts` on AnyTone, TYT, OpenGD77, RadioFoundry, Radioddity, DM-32UV, GD-73, DR-1801UV
+- [x] **AnyTone APRS unit labels** — clearer ×ms/×s/Hz suffixes on optional APRS timing/frequency fields
+- [x] **nicFW settings extras** — PTT/battery/S-meter/AF/dimmer/PIN/dual-watch and related toggles on Settings
 
 ## Next (in order)
 
-1. APRS / roaming polish on AnyTone optional settings
-2. nicFW depth (more settings pages parity with stock CPS)
-3. Broader offline dump tooling (scan-list / RX-group copy)
+1. nicFW scan-preset / group-label editors (EEPROM tables beyond general settings)
+2. AnyTone APRS path/symbol combined editor (still raw split fields)
+3. RepeaterBook provider (API token) if Hearham coverage is insufficient
 
 ## Radio roadmap notes
 
 - QDMR has **no JSON schemas**; layouts are C++ `*_codeplug.cc`. Editcp has reusable `codeplugs.json` for TYT.
 - New backends: pure C under `backends/<id>/`, register in `cps_backends.c` — do **not** link Qt/libqdmr.
-- AnyTone, TYT, and OpenGD77 support **selective I/O** (`write_parts`, `CPS_IO_*`) so digital contacts can be skipped on restore (`--no-contacts`).
+- Contact-capable backends support **selective I/O** (`write_parts`, `CPS_IO_*`) so digital contacts can be skipped on restore (`--no-contacts`): AnyTone, TYT, OpenGD77, RadioFoundry, Radioddity, DM-32UV, GD-73, DR-1801UV.
 - TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
 - Radioddity uses USB **HID** (`15a2:0073`); stock CPS cable, no DFU. OpenGD77 / RadioFoundry share serial `1fc9:0094`; probe splits on USB product string.
 - RadioFoundry uses the open-firmware CPS image (qdmr UV380); Read/Write prefer cps-fast when the radio supports it.

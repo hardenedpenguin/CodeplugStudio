@@ -303,6 +303,55 @@ static int dm_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return write_codeplug(&priv->dev, &priv->image, cb, ud);
 }
 
+/* Contact index + 5 data banks (ceil(800/170)). */
+#define DM_CONTACT_DATA_BANKS 5
+
+static int dm_preserve_contacts_from_radio(struct dm_priv *priv)
+{
+	struct dm_addr_map map;
+	uint32_t virts[1 + DM_CONTACT_DATA_BANKS];
+	int i;
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if (priv->dev.state < 2 && dm_identify(&priv->dev) != 0)
+		return -1;
+	if (dm_build_addr_map(&priv->dev, &map, NULL, NULL) != 0)
+		return -1;
+
+	virts[0] = DM_CONTACT_INDEX;
+	for (i = 0; i < DM_CONTACT_DATA_BANKS; i++)
+		virts[1 + i] = DM_CONTACT_BANKS + (uint32_t)i * DM_BLOCK_SIZE;
+
+	for (i = 0; i < 1 + DM_CONTACT_DATA_BANKS; i++) {
+		uint32_t phys = dm_map_to_phys(&map, virts[i]);
+		uint8_t *dst = dm_image_ptr_mut(&priv->image, virts[i], DM_BLOCK_SIZE);
+
+		if (phys == UINT32_MAX || !dst)
+			return -1;
+		if (dm_read(&priv->dev, phys, dst, (int)DM_BLOCK_SIZE) != 0)
+			return -1;
+	}
+	return 0;
+}
+
+static int dm_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			  void *ud)
+{
+	struct dm_priv *priv = dm_priv(s);
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "dm32uv: preserving radio contact DB (--no-contacts)\n");
+		if (dm_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "dm32uv: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return dm_write_all(s, cb, ud);
+}
+
 static int dm_import_file(struct cps_session *s, const char *path)
 {
 	struct dm_priv *priv = dm_priv(s);
@@ -503,6 +552,7 @@ const struct cps_backend cps_backend_dm32uv = {
 	.identify = dm_identify_wrap,
 	.read_all = dm_read_all,
 	.write_all = dm_write_all,
+	.write_parts = dm_write_parts,
 	.import_file = dm_import_file,
 	.export_file = dm_export_file,
 	.write_allowed = dm_write_allowed,

@@ -407,6 +407,19 @@ static int nf_get_settings(struct cps_session *s, struct cps_settings *out)
 	out->scan_resume = ns.scan_resume;
 	out->tone_monitor = ns.tone_monitor;
 	out->repeater_tone = ns.repeater_tone;
+	out->ptt_mode = ns.ptt_mode;
+	out->batt_style = ns.batt_style;
+	out->sbar_style = ns.sbar_style;
+	out->af_filters = ns.af_filters;
+	out->dimmer = ns.dimmer;
+	out->noise_gate = ns.noise_gate;
+	out->auto_floor = ns.auto_floor;
+	out->lcd_inverted = ns.lcd_inverted;
+	out->pin_action = ns.pin_action;
+	out->dual_watch_delay = ns.dual_watch_delay;
+	out->sbar_always_on = ns.sbar_always_on;
+	out->tx_mod_meter = ns.tx_mod_meter;
+	out->breathe = ns.breathe;
 	return 0;
 }
 
@@ -438,6 +451,19 @@ static int nf_put_settings(struct cps_session *s, const struct cps_settings *in)
 	ns.scan_resume = in->scan_resume;
 	ns.tone_monitor = in->tone_monitor;
 	ns.repeater_tone = in->repeater_tone;
+	ns.ptt_mode = in->ptt_mode;
+	ns.batt_style = in->batt_style;
+	ns.sbar_style = in->sbar_style;
+	ns.af_filters = in->af_filters;
+	ns.dimmer = in->dimmer;
+	ns.noise_gate = in->noise_gate;
+	ns.auto_floor = in->auto_floor;
+	ns.lcd_inverted = in->lcd_inverted;
+	ns.pin_action = in->pin_action;
+	ns.dual_watch_delay = in->dual_watch_delay;
+	ns.sbar_always_on = in->sbar_always_on;
+	ns.tx_mod_meter = in->tx_mod_meter;
+	ns.breathe = in->breathe;
 	if (!ns.magic)
 		ns.magic = NF_SETTINGS_MAGIC;
 	return nf_settings_to_image(&priv->image, &ns);

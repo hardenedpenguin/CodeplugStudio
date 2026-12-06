@@ -1,3 +1,5 @@
+#define _DEFAULT_SOURCE
+
 #include "app.h"
 #include "cps_serial.h"
 #include "cps_userdb.h"
@@ -7,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 void cps_gtk_set_status(AppState *st, const char *fmt, ...)
 {
@@ -240,7 +243,9 @@ typedef struct {
 	char device[128];
 	int is_write;
 	uint32_t io_mask; /* 0 = full via read_all/write_all */
+	int verify; /* after write: re-read and compare dump images */
 	int result;
+	char verify_msg[96];
 
 	GMutex prog_lock;
 	unsigned long done;
@@ -345,12 +350,22 @@ static gboolean io_finished_cb(gpointer data)
 
 	if (job->is_write) {
 		if (job->result != 0) {
-			cps_gtk_toast(st, "Write failed");
-			cps_gtk_set_status(st, "Write failed");
+			if (job->verify_msg[0]) {
+				cps_gtk_toast(st, job->verify_msg);
+				cps_gtk_set_status(st, "%s", job->verify_msg);
+			} else {
+				cps_gtk_toast(st, "Write failed");
+				cps_gtk_set_status(st, "Write failed");
+			}
 		} else {
 			cps_gtk_set_dirty(st, 0);
-			cps_gtk_set_status(st, "Write complete");
-			cps_gtk_toast(st, "Write complete");
+			if (job->verify) {
+				cps_gtk_set_status(st, "Write verified OK");
+				cps_gtk_toast(st, "Write verified OK");
+			} else {
+				cps_gtk_set_status(st, "Write complete");
+				cps_gtk_toast(st, "Write complete");
+			}
 		}
 	} else if (job->result != 0) {
 		cps_gtk_toast(st, "Read failed — check cable, radio power, and port");
@@ -374,6 +389,109 @@ static gboolean io_finished_cb(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+static int files_identical_gtk(const char *a, const char *b)
+{
+	FILE *fa = fopen(a, "rb");
+	FILE *fb = fopen(b, "rb");
+	unsigned char ba[8192], bb[8192];
+	size_t na, nb;
+
+	if (!fa || !fb) {
+		if (fa)
+			fclose(fa);
+		if (fb)
+			fclose(fb);
+		return 0;
+	}
+	for (;;) {
+		na = fread(ba, 1, sizeof(ba), fa);
+		nb = fread(bb, 1, sizeof(bb), fb);
+		if (na != nb || memcmp(ba, bb, na) != 0) {
+			fclose(fa);
+			fclose(fb);
+			return 0;
+		}
+		if (na == 0)
+			break;
+	}
+	fclose(fa);
+	fclose(fb);
+	return 1;
+}
+
+static int verify_after_write(IoJob *job)
+{
+	char exp_path[] = "/tmp/cps-gtk-verify-exp-XXXXXX";
+	char act_path[] = "/tmp/cps-gtk-verify-act-XXXXXX";
+	int exp_fd, act_fd;
+	const struct cps_backend *b = job->backend;
+
+	if (!b->export_file || !b->read_all) {
+		snprintf(job->verify_msg, sizeof(job->verify_msg),
+			 "Verify unsupported on this backend");
+		return -1;
+	}
+
+	/* Sync skipped contact banks into expected image (AnyTone selective). */
+	if (job->io_mask && !(job->io_mask & CPS_IO_CONTACTS) && b->read_parts) {
+		if (b->read_parts(job->session, CPS_IO_CONTACTS, progress_from_worker,
+				  job) != 0) {
+			snprintf(job->verify_msg, sizeof(job->verify_msg),
+				 "Verify failed: could not sync contacts");
+			return -1;
+		}
+	}
+
+	exp_fd = mkstemp(exp_path);
+	act_fd = mkstemp(act_path);
+	if (exp_fd < 0 || act_fd < 0) {
+		if (exp_fd >= 0) {
+			close(exp_fd);
+			unlink(exp_path);
+		}
+		if (act_fd >= 0) {
+			close(act_fd);
+			unlink(act_path);
+		}
+		snprintf(job->verify_msg, sizeof(job->verify_msg), "Verify failed: tempfile");
+		return -1;
+	}
+	close(exp_fd);
+	close(act_fd);
+
+	if (b->export_file(job->session, exp_path) != 0) {
+		unlink(exp_path);
+		unlink(act_path);
+		snprintf(job->verify_msg, sizeof(job->verify_msg),
+			 "Verify failed: export expected");
+		return -1;
+	}
+	if (b->read_all(job->session, progress_from_worker, job) != 0) {
+		unlink(exp_path);
+		unlink(act_path);
+		snprintf(job->verify_msg, sizeof(job->verify_msg),
+			 "Verify failed: read-back");
+		return -1;
+	}
+	if (b->export_file(job->session, act_path) != 0) {
+		unlink(exp_path);
+		unlink(act_path);
+		snprintf(job->verify_msg, sizeof(job->verify_msg),
+			 "Verify failed: export actual");
+		return -1;
+	}
+	if (!files_identical_gtk(exp_path, act_path)) {
+		unlink(exp_path);
+		unlink(act_path);
+		snprintf(job->verify_msg, sizeof(job->verify_msg),
+			 "Verify FAILED: radio differs from written image");
+		return -1;
+	}
+	unlink(exp_path);
+	unlink(act_path);
+	return 0;
+}
+
 static gpointer io_thread(gpointer data)
 {
 	IoJob *job = data;
@@ -385,6 +503,8 @@ static gpointer io_thread(gpointer data)
 		else
 			job->result =
 				job->backend->write_all(job->session, progress_from_worker, job);
+		if (job->result == 0 && job->verify)
+			job->result = verify_after_write(job);
 	} else if (job->io_mask && job->backend->read_parts) {
 		job->result = job->backend->read_parts(job->session, job->io_mask,
 						       progress_from_worker, job);
@@ -398,7 +518,7 @@ static gpointer io_thread(gpointer data)
 
 static void start_io_job(AppState *st, struct cps_session *session,
 			 const struct cps_backend *backend, const char *device, int is_write,
-			 uint32_t io_mask)
+			 uint32_t io_mask, int verify)
 {
 	IoJob *job = g_new0(IoJob, 1);
 
@@ -407,12 +527,14 @@ static void start_io_job(AppState *st, struct cps_session *session,
 	job->backend = backend;
 	job->is_write = is_write;
 	job->io_mask = io_mask;
+	job->verify = verify && is_write;
 	snprintf(job->backend_id, sizeof(job->backend_id), "%s", backend->id);
 	if (device)
 		snprintf(job->device, sizeof(job->device), "%s", device);
 	g_mutex_init(&job->prog_lock);
 
-	progress_begin(st, is_write ? "Writing…" : "Reading…");
+	progress_begin(st, is_write ? (verify ? "Writing + verify…" : "Writing…")
+				    : "Reading…");
 	if (is_write)
 		cps_gtk_set_status(st, "Writing via %s…", backend->id);
 	else
@@ -731,7 +853,7 @@ static void action_read(GSimpleAction *a, GVariant *p, gpointer data)
 	g_free(st->path);
 	st->path = NULL;
 
-	start_io_job(st, s, b, dev, 0, io_mask);
+	start_io_job(st, s, b, dev, 0, io_mask, 0);
 }
 
 static int ask_force(AppState *st, const char *err)
@@ -796,7 +918,35 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 		io_mask = choice == 0 ? CPS_IO_BASIC : CPS_IO_ALL;
 	}
 
-	start_io_job(st, st->session, b, NULL, 1, io_mask);
+	{
+		AdwDialog *vdlg = adw_alert_dialog_new(
+			"Verify after write?",
+			"Re-read the radio and compare to the written image?\n"
+			"Takes longer but catches transfer errors.");
+		AlertWait wait = { 0 };
+		int verify = 0;
+
+		adw_alert_dialog_add_response(ADW_ALERT_DIALOG(vdlg), "cancel", "Cancel");
+		adw_alert_dialog_add_response(ADW_ALERT_DIALOG(vdlg), "skip", "Write only");
+		adw_alert_dialog_add_response(ADW_ALERT_DIALOG(vdlg), "verify",
+					     "Write + verify");
+		adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(vdlg), "skip",
+							 ADW_RESPONSE_SUGGESTED);
+		adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(vdlg), "skip");
+		adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(vdlg), "cancel");
+		wait.loop = g_main_loop_new(NULL, FALSE);
+		adw_alert_dialog_choose(ADW_ALERT_DIALOG(vdlg), GTK_WIDGET(st->win), NULL,
+					on_alert_chosen, &wait);
+		g_main_loop_run(wait.loop);
+		g_main_loop_unref(wait.loop);
+		if (!wait.response || strcmp(wait.response, "cancel") == 0) {
+			g_free(wait.response);
+			return;
+		}
+		verify = strcmp(wait.response, "verify") == 0;
+		g_free(wait.response);
+		start_io_job(st, st->session, b, NULL, 1, io_mask, verify);
+	}
 }
 
 typedef struct {

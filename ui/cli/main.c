@@ -42,6 +42,10 @@ static void usage(const char *argv0)
 		"                                      Overwrite destination channels from source\n"
 		"  %s copy-zones -i SRC.dump -o DST.dump [-b BACKEND]\n"
 		"                                      Overwrite destination zones from source\n"
+		"  %s copy-scan-lists -i SRC.dump -o DST.dump [-b BACKEND]\n"
+		"                                      Overwrite destination scan lists from source\n"
+		"  %s copy-rx-groups -i SRC.dump -o DST.dump [-b BACKEND]\n"
+		"                                      Overwrite destination RX groups from source\n"
 		"  %s ui                               Launch GTK frontend\n"
 		"  %s version                          Print version\n"
 		"  %s help                             This help\n\n"
@@ -49,8 +53,9 @@ static void usage(const char *argv0)
 		"(.h3cp→nicfw, .atcp→anytone, .tytcp/.rdt→tyt, .rdcp→radioddity, "
 		".ogdcp→opengd77, .rfcp→radiofoundry, .d32cp→dm32uv, .g73cp→gd73,\n"
 		".d18cp→dr1801uv, .rtxc/.orxcp→openrtx).\n"
-		"--no-contacts skips writing the digital contact DB on AnyTone / TYT / "
-		"OpenGD77 restore (leaves radio contacts unchanged).\n"
+		"--no-contacts skips writing the digital contact DB on restore for "
+		"AnyTone / TYT / OpenGD77 / RadioFoundry / Radioddity / DM-32 / GD-73 / "
+		"DR-1801 (leaves radio contacts unchanged).\n"
 		"--verify re-reads the radio after restore and compares to the written image.\n"
 		"Without -i, callsign-db uses the XDG cache "
 		"(~/.local/share/codeplug-studio/users.json), downloading from\n"
@@ -61,7 +66,8 @@ static void usage(const char *argv0)
 		"import-repeaters uses Hearham.com (cached under XDG); --fetch refreshes the list.\n"
 		"Default bands 2m,70cm; default radius 50 km; --mode all imports FM and DMR.\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
-		argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+		argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0,
+		argv0, argv0);
 }
 
 static const char *backend_for_path(const char *path)
@@ -1031,6 +1037,124 @@ static int cmd_copy_zones(const char *backend_id, const char *in_path,
 	return 0;
 }
 
+static int cmd_copy_scan_lists(const char *backend_id, const char *in_path,
+			       const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *src = NULL, *dst = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_scan_list *list = NULL;
+	int n, i, wrote = 0;
+	const size_t cap = 512;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "copy-scan-lists requires -i SRC -o DST\n");
+		return 1;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b || !b->list_scan_lists || !b->put_scan_list)
+		return 1;
+	if (open_dump_pair(b, in_path, out_path, &src, &dst) != 0)
+		return 1;
+
+	list = calloc(cap, sizeof(*list));
+	if (!list) {
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	n = b->list_scan_lists(src, list, cap);
+	if (n < 0) {
+		free(list);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		if (b->put_scan_list(dst, &list[i]) == 0)
+			wrote++;
+	}
+	free(list);
+
+	if (b->export_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	printf("Copied %d scan lists into %s\n", wrote, out_path);
+	b->close(src);
+	b->close(dst);
+	return 0;
+}
+
+static int cmd_copy_rx_groups(const char *backend_id, const char *in_path,
+			      const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *src = NULL, *dst = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_rx_group *list = NULL;
+	int n, i, wrote = 0;
+	const size_t cap = 512;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "copy-rx-groups requires -i SRC -o DST\n");
+		return 1;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b || !b->list_rx_groups || !b->put_rx_group)
+		return 1;
+	if (open_dump_pair(b, in_path, out_path, &src, &dst) != 0)
+		return 1;
+
+	list = calloc(cap, sizeof(*list));
+	if (!list) {
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	n = b->list_rx_groups(src, list, cap);
+	if (n < 0) {
+		free(list);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		if (b->put_rx_group(dst, &list[i]) == 0)
+			wrote++;
+	}
+	free(list);
+
+	if (b->export_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	printf("Copied %d RX groups into %s\n", wrote, out_path);
+	b->close(src);
+	b->close(dst);
+	return 0;
+}
+
 static int cmd_import(const char *backend_id, const char *in_path, const char *out_path)
 {
 	char unused[8] = "";
@@ -1119,7 +1243,8 @@ int main(int argc, char **argv)
 	    strcmp(cmd, "identify") == 0 || strcmp(cmd, "callsign-db") == 0 ||
 	    strcmp(cmd, "import-tg") == 0 || strcmp(cmd, "import-repeaters") == 0 ||
 	    strcmp(cmd, "copy-contacts") == 0 || strcmp(cmd, "copy-channels") == 0 ||
-	    strcmp(cmd, "copy-zones") == 0) {
+	    strcmp(cmd, "copy-zones") == 0 || strcmp(cmd, "copy-scan-lists") == 0 ||
+	    strcmp(cmd, "copy-rx-groups") == 0) {
 		size_t limit = 0;
 		uint32_t near_id = 0;
 		int fetch = 0;
@@ -1239,6 +1364,10 @@ int main(int argc, char **argv)
 			return cmd_copy_channels(backend_id, in_path, out_path);
 		if (strcmp(cmd, "copy-zones") == 0)
 			return cmd_copy_zones(backend_id, in_path, out_path);
+		if (strcmp(cmd, "copy-scan-lists") == 0)
+			return cmd_copy_scan_lists(backend_id, in_path, out_path);
+		if (strcmp(cmd, "copy-rx-groups") == 0)
+			return cmd_copy_rx_groups(backend_id, in_path, out_path);
 	}
 
 	fprintf(stderr, "Unknown command: %s\n", cmd);

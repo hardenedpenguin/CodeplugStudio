@@ -29,6 +29,20 @@ typedef struct {
 	AdwComboRow *scan_resume;
 	AdwComboRow *tone_monitor;
 	AdwEntryRow *repeater_tone;
+	/* nicFW extras */
+	AdwSpinRow *ptt_mode;
+	AdwSpinRow *batt_style;
+	AdwSpinRow *sbar_style;
+	AdwSpinRow *af_filters;
+	AdwSpinRow *dimmer;
+	AdwSpinRow *noise_gate;
+	AdwSwitchRow *auto_floor;
+	AdwSwitchRow *lcd_inverted;
+	AdwSpinRow *pin_action;
+	AdwSpinRow *dual_watch_delay;
+	AdwSwitchRow *sbar_always_on;
+	AdwSwitchRow *tx_mod_meter;
+	AdwSwitchRow *breathe;
 	/* TYT extended */
 	AdwComboRow *tx_mode;
 	AdwSwitchRow *disable_all_leds;
@@ -388,6 +402,32 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 		else
 			s.repeater_tone = 0;
 	}
+	if (form->ptt_mode)
+		s.ptt_mode = (uint8_t)adw_spin_row_get_value(form->ptt_mode);
+	if (form->batt_style)
+		s.batt_style = (uint8_t)adw_spin_row_get_value(form->batt_style);
+	if (form->sbar_style)
+		s.sbar_style = (uint8_t)adw_spin_row_get_value(form->sbar_style);
+	if (form->af_filters)
+		s.af_filters = (uint8_t)adw_spin_row_get_value(form->af_filters);
+	if (form->dimmer)
+		s.dimmer = (uint8_t)adw_spin_row_get_value(form->dimmer);
+	if (form->noise_gate)
+		s.noise_gate = (uint8_t)adw_spin_row_get_value(form->noise_gate);
+	if (form->auto_floor)
+		s.auto_floor = adw_switch_row_get_active(form->auto_floor) ? 1 : 0;
+	if (form->lcd_inverted)
+		s.lcd_inverted = adw_switch_row_get_active(form->lcd_inverted) ? 1 : 0;
+	if (form->pin_action)
+		s.pin_action = (uint8_t)adw_spin_row_get_value(form->pin_action);
+	if (form->dual_watch_delay)
+		s.dual_watch_delay = (uint8_t)adw_spin_row_get_value(form->dual_watch_delay);
+	if (form->sbar_always_on)
+		s.sbar_always_on = adw_switch_row_get_active(form->sbar_always_on) ? 1 : 0;
+	if (form->tx_mod_meter)
+		s.tx_mod_meter = adw_switch_row_get_active(form->tx_mod_meter) ? 1 : 0;
+	if (form->breathe)
+		s.breathe = adw_switch_row_get_active(form->breathe) ? 1 : 0;
 
 	if (form->tx_mode)
 		s.tx_mode = (uint8_t)adw_combo_row_get_selected(form->tx_mode);
@@ -801,6 +841,22 @@ static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->scan_resume =
 		combo_row(g, "Scan resume", (const char *[]){ "Time", "Hold", "Seek", NULL },
 			  CLAMP(s->scan_resume, 0, 2));
+
+	g = group_new(page, "nicFW extras",
+		      "Additional TD-H3 / nicFW options stored in the settings block");
+	form->ptt_mode = spin_row(g, "PTT mode", s->ptt_mode, 0, 15);
+	form->batt_style = spin_row(g, "Battery style", s->batt_style, 0, 15);
+	form->sbar_style = spin_row(g, "S-meter style", s->sbar_style, 0, 15);
+	form->af_filters = spin_row(g, "AF filters", s->af_filters, 0, 15);
+	form->dimmer = spin_row(g, "Dimmer", s->dimmer, 0, 15);
+	form->noise_gate = spin_row(g, "Noise gate", s->noise_gate, 0, 15);
+	form->pin_action = spin_row(g, "PIN action", s->pin_action, 0, 15);
+	form->dual_watch_delay = spin_row(g, "Dual-watch delay", s->dual_watch_delay, 0, 255);
+	form->auto_floor = switch_row(g, "Auto floor", s->auto_floor);
+	form->lcd_inverted = switch_row(g, "LCD inverted", s->lcd_inverted);
+	form->sbar_always_on = switch_row(g, "S-meter always on", s->sbar_always_on);
+	form->tx_mod_meter = switch_row(g, "TX mod meter", s->tx_mod_meter);
+	form->breathe = switch_row(g, "Breathe LED", s->breathe);
 }
 
 void cps_gtk_settings_reload(AppState *st)
