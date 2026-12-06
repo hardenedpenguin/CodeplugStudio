@@ -16,7 +16,7 @@ reference).
 | `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels, contacts, zones, scan, RX groups |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
-| `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels |
+| `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
 
 udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
@@ -54,12 +54,16 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - Dense count-prefixed banks (qdmr `GD73Codeplug`); Unicode names; contact IDs
   are little-endian u32 (not BCD).
 
-### DM-32 / DR-1801
+### DR-1801UV
 
-- Channel list/get/put only so far; zones, contacts, scan, and RX groups are
-  backlog ([STATUS](STATUS.md#next-in-order)).
-- DM-32UV and DR-1801UV share cable VID/PID `067b:23a3`; autodetection uses
-  Identify (`PSEARCH` vs `BF1801`).
+- Contiguous `.d18cp` image; qdmr `DR1801UVCodeplug` banks. Contacts are a
+  successor-linked list; RX groups have no stored name (UI shows “Group List N”).
+
+### DM-32UV
+
+- Channel list/get/put only so far; zones/contacts/scan/RX groups are backlog
+  ([STATUS](STATUS.md#next-in-order)). Shares cable VID/PID `067b:23a3` with
+  DR-1801UV; Identify (`PSEARCH` vs `BF1801`).
 
 ## Not covered yet
 
