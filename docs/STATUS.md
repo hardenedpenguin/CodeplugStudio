@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | OpenRTX channel digital fields + scan/RX indices |
+| Last milestone | Zone list drag-and-drop reorder |
 
 ## Done
 
@@ -81,10 +81,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Optional 1-bit + unit labels** — schema decodes 1-bit ints as bools; `__units__` from field `brief`; GTK Yes/No + label suffixes
 - [x] **GPS roaming zone editor** — DMS lat/lon + hemisphere, radius, enable, and named roaming-zone link (no WebKit map)
 - [x] **OpenRTX channel digital editor** — FM/DMR/M17 + power; CC/TS/RX-only/contact; scan-list & RX-group index spins (OBCF has no membership banks)
+- [x] **Zone drag-reorder** — drag a zone row onto another to swap slots (alongside Move up/down)
 
 ## Next (in order)
 
-1. [ ] Zone drag-reorder (Move up/down already exist)
+1. [ ] Channel list drag-reorder (Move up/down already exist)
 
 ## Radio roadmap notes
 
@@ -102,7 +103,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 - GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
-- Zone drag-reorder (Move up/down + Add/Delete cover slot management)
+- Channel list drag-reorder (Move up/down cover adjacent swaps)
 - OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
 
 ## How to verify right now
