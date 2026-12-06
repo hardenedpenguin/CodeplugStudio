@@ -1,7 +1,9 @@
 #define _DEFAULT_SOURCE
 
 #include "cps_backend.h"
+#include "callsigndb.h"
 #include "codeplug.h"
+#include "cps_userdb.h"
 #include "image.h"
 #include "protocol.h"
 
@@ -417,12 +419,78 @@ static int ogd_put_radio_id(struct cps_session *s, const struct cps_radio_id *in
 	return priv ? ogd_cp_put_radio_id(&priv->image, in) : -1;
 }
 
+static int ogd_write_callsign_db(struct cps_session *s, const char *users_json_path,
+				 const struct cps_callsign_db_opts *opts,
+				 cps_progress_fn cb, void *ud)
+{
+	struct ogd_priv *priv = ogd_priv(s);
+	struct cps_userdb db;
+	struct ogd_csdb csdb;
+	struct cps_callsign_db_opts o = { 0 };
+	enum ogd_layout layout;
+	size_t maxn;
+	const char *label;
+	int rc = -1;
+
+	if (!s || !priv || !users_json_path || !users_json_path[0])
+		return -1;
+	if (opts)
+		o = *opts;
+
+	if (priv->dev.fd < 0) {
+		char path[256];
+
+		if (priv->path[0])
+			snprintf(path, sizeof(path), "%s", priv->path);
+		else if (ogd_probe(path, sizeof(path)) != 0)
+			return -1;
+		if (ogd_connect(s, path) != 0)
+			return -1;
+	}
+	if (ensure_info(priv) != 0)
+		return -1;
+	if (!ogd_radio_type_supported(priv->dev.info.radio_type)) {
+		fprintf(stderr, "opengd77: unknown radio type %u\n",
+			priv->dev.info.radio_type);
+		return -1;
+	}
+
+	layout = ogd_layout_from_type(priv->dev.info.radio_type);
+	maxn = ogd_callsigndb_max_entries(layout);
+	label = layout == OGD_LAYOUT_UV380 ? "OpenUV380" : "OpenGD77";
+
+	cps_userdb_init(&db);
+	if (cps_userdb_load_json(&db, users_json_path) != 0) {
+		fprintf(stderr, "opengd77: failed to load user DB '%s'\n",
+			users_json_path);
+		return -1;
+	}
+	if (cps_userdb_prepare_write(&db, o.country, o.limit, o.near_id, maxn,
+				     label, NULL) != 0) {
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	if (cb)
+		cb(0, 1, "encode", ud);
+	if (ogd_callsigndb_encode(layout, db.users, db.count, &csdb) != 0) {
+		fprintf(stderr, "opengd77: callsign DB encode failed\n");
+		cps_userdb_free(&db);
+		return -1;
+	}
+	cps_userdb_free(&db);
+
+	rc = ogd_callsigndb_write(&priv->dev, &csdb, cb, ud);
+	ogd_callsigndb_free(&csdb);
+	return rc;
+}
+
 const struct cps_backend cps_backend_opengd77 = {
 	.id = "opengd77",
-	.display_name = "OpenGD77 / OpenUV380",
+	.display_name = "OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RX_GROUPS | CPS_CAP_RADIO_IDS,
+			CPS_CAP_RX_GROUPS | CPS_CAP_RADIO_IDS | CPS_CAP_CALLSIGN_DB,
 	.probe = ogd_probe_wrap,
 	.open = ogd_open_wrap,
 	.close = ogd_close_wrap,
@@ -447,4 +515,5 @@ const struct cps_backend cps_backend_opengd77 = {
 	.put_rx_group = ogd_put_rx_group,
 	.list_radio_ids = ogd_list_radio_ids,
 	.put_radio_id = ogd_put_radio_id,
+	.write_callsign_db = ogd_write_callsign_db,
 };

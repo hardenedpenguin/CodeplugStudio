@@ -9,11 +9,11 @@ reference).
 
 | ID | Radios | Transport | Dump | Editors today |
 |----|--------|-----------|------|---------------|
-| `anytone` | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | Serial program mode | `.atcp` | Channels, contacts, zones, radio IDs, scan, RX groups, schema settings |
+| `anytone` | Anytone D878UV / D878UV II / D578UV / Plus (II) / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | Serial program mode | `.atcp` | Channels, contacts, zones, radio IDs, scan, RX groups, schema settings |
 | `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings, band plans |
-| `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
+| `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / RT82; Baofeng DM-1701 / RT84 | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
-| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` (non-RadioFoundry) | `.ogdcp` | Channels, contacts, zones, scan, RX groups, radio ID |
+| `opengd77` | OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701 | USB serial `1fc9:0094` (non-RadioFoundry) | `.ogdcp` | Channels, contacts, zones, scan, RX groups, radio ID |
 | `radiofoundry` | RadioFoundry firmware | USB serial `1fc9:0094` (USB product contains RadioFoundry) | `.rfcp` | Same open-firmware image as OpenUV380; channels, contacts, zones, scan, RX groups, radio ID |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
@@ -28,19 +28,32 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
 - Dedicated dump memmaps for D878UV, D868UVE, D6X2UV, D6X2UV2 (qdMR offsets;
   non-overlapping regions). D168UV Identify reuses the D878UV map.
+- D578UV Plus / II (`D578UV2`, FW V2.xx) is a first-class catalog alias of the
+  D578UV / III CPS map (FW V1.xx) — same JSON + memmap, distinct Identify model.
 - Dedicated optional-settings JSON: `d868uve.json`, `d6x2uv.json`,
   `d6x2uv2.json` (General Settings / APRS / extension / AES·ARC4 from qdmr;
   D168UV still uses `d878uv_v4.00.json`).
 - Selective I/O (`read_parts` / `write_parts`, `CPS_IO_*`) can skip digital
   contacts (`CPS_IO_BASIC` / CLI `--no-contacts`).
+- Callsign / user DB upload (`CPS_CAP_CALLSIGN_DB`): encode radioid.net
+  `users.json` and write outside the codeplug image. D868/D878UV use the 200k
+  layout; D878UV2 / D578 / D168 / D6X2UV2 use the 500k layout. Also on TYT
+  UV380-family, OpenGD77/RadioFoundry, and DM-32UV. CLI:
+  `callsign-db -i users.json [--country usa|germany|…] [--limit N] [--near ID]`.
+  Preflight prints loaded → country filter → write count / radio capacity;
+  oversized selections are clipped to the device max.
 
-### TYT / Retevis
+### TYT / Retevis / Baofeng DM-1701
 
 - Radio must be in program/DFU mode before Read/Write.
-- MD-380/390 use a single-segment map (1000 channels/contacts); UV380 family is
-  multi-bank. Official `.rdt` import/export is supported.
+- MD-380/390 use a single-segment map (1000 channels/contacts); UV380 family
+  (MD-UV380/390, MD-2017 / RT82, DM-1701 / RT84) is multi-bank. Official `.rdt`
+  import/export is supported.
 - Settings include general block @`0x002040`, menu hang/visibility @`0x0020f0`,
   side-button actions @`0x002100`, and one-touch slots @`0x002114` (qdmr layouts).
+- Callsign DB (`CPS_CAP_CALLSIGN_DB`): UV380-family only (not MD-380/390).
+  Index + entries @`0x200000` (max ~122k × `0x78`), DFU erase/write. Same
+  CLI/GTK path as AnyTone (`callsign-db` / Callsigns).
 
 ### Radioddity GD-77 / RD-5R
 
@@ -48,14 +61,18 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   (qdmr layouts; GD-77 ↔ RD-5R swap contacts vs scan-list addresses).
 - Prefer edit-existing dumps — RD-5R cannot be built from a blank image reliably.
 
-### OpenGD77 / OpenUV380
+### OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701
 
 - Contacts/zones/scan/RX groups use qdmr OpenGD77Base layouts; FLASH addresses
   remap for UV380 (`0xa7620` / `0xad620` vs GD77 `0x87620` / `0x8d620`).
+- Identify radio-type covers GD-77/S, DM-1801, RD-5R, MD-9600, MD-UV380,
+  MD-380, DM-1701, MD-2017 (and RGB DM-1701); layout is GD77 vs UV380 family.
 - Zones hold up to 80 channels (68 zones). Scan-list bank is present in the
   dump even though some OpenGD77 firmwares prefer zone scan.
 - Probe skips USB devices whose product/manufacturer string contains
   `RadioFoundry` (those go to the `radiofoundry` backend).
+- Callsign DB: compressed 6-bit FLASH user DB (GD77 @`0x30000` / UV380
+  @`0x50000`); dual segment when needed. CLI/GTK `callsign-db` / Callsigns.
 
 ### RadioFoundry
 
@@ -71,6 +88,7 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - Openfw Write ends with save-and-reboot (`C` 6 0). cps-fast reloads the
   codeplug without reboot. Radio must be in normal RadioFoundry mode (not
   DFU / update mode).
+- Callsign DB: same OpenUV380 FLASH layout as OpenGD77 UV380 family.
 
 ### GD-73
 
@@ -90,6 +108,8 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   RX groups @`0xf000` (member DMR IDs mapped to contact slots in the UI).
   Shares cable VID/PID `067b:23a3` with DR-1801UV; Identify (`PSEARCH` vs
   `BF1801`).
+- Callsign DB: up to 50k entries @`0x278000` (header + `0x5c` records, 44/block);
+  written as physical addresses (not virt-mapped codeplug blocks).
 
 ### OpenRTX
 

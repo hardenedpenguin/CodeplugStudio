@@ -129,6 +129,13 @@ void cps_gtk_update_capability_pages(AppState *st)
 	show_scan = !!(caps & CPS_CAP_SCAN_LISTS);
 	show_rxg = !!(caps & CPS_CAP_RX_GROUPS);
 
+	if (st->btn_callsigns) {
+		int show_cs = !!(caps & CPS_CAP_CALLSIGN_DB) && st->session &&
+			      st->session->backend &&
+			      st->session->backend->write_callsign_db;
+		gtk_widget_set_visible(st->btn_callsigns, show_cs);
+	}
+
 	nav_set_visible(st->nav_channels, 1);
 	nav_set_visible(st->nav_settings, show_settings);
 	nav_set_visible(st->nav_bands, show_bands);
@@ -257,7 +264,8 @@ static void progress_end(AppState *st)
 static void set_actions_sensitive(AppState *st, gboolean sensitive)
 {
 	static const char *const names[] = {
-		"open", "save", "save_as", "read", "write", "quit", NULL
+		"open", "save", "save_as", "read", "write", "write_callsigns", "quit",
+		NULL
 	};
 
 	for (int i = 0; names[i]; i++) {
@@ -790,6 +798,276 @@ static void action_write(GSimpleAction *a, GVariant *p, gpointer data)
 	start_io_job(st, st->session, b, NULL, 1, io_mask);
 }
 
+typedef struct {
+	AppState *st;
+	char *path;
+	char *country;
+	size_t limit;
+	uint32_t near_id;
+	const struct cps_backend *backend;
+	struct cps_session *session;
+	int result;
+	unsigned long done, total;
+	char msg[64];
+	guint progress_idle;
+	GMutex prog_lock;
+} CallsignJob;
+
+static gboolean callsign_finished_cb(gpointer data)
+{
+	CallsignJob *job = data;
+	AppState *st = job->st;
+
+	g_mutex_lock(&job->prog_lock);
+	if (job->progress_idle) {
+		g_source_remove(job->progress_idle);
+		job->progress_idle = 0;
+	}
+	g_mutex_unlock(&job->prog_lock);
+
+	progress_end(st);
+	set_io_busy(st, 0);
+	if (job->result != 0) {
+		cps_gtk_toast(st, "Callsign DB write failed");
+		cps_gtk_set_status(st, "Callsign DB write failed");
+	} else {
+		cps_gtk_set_status(st, "Callsign DB written");
+		cps_gtk_toast(st, "Callsign DB written");
+	}
+	g_mutex_clear(&job->prog_lock);
+	g_free(job->path);
+	g_free(job->country);
+	g_free(job);
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean callsign_progress_idle(gpointer data)
+{
+	CallsignJob *job = data;
+	unsigned long done, total;
+	char msg[64];
+
+	g_mutex_lock(&job->prog_lock);
+	done = job->done;
+	total = job->total;
+	snprintf(msg, sizeof(msg), "%s", job->msg);
+	job->progress_idle = 0;
+	g_mutex_unlock(&job->prog_lock);
+
+	gtk_progress_bar_set_fraction(job->st->progress,
+				      total ? (double)done / (double)total : 0);
+	if (msg[0])
+		gtk_progress_bar_set_text(job->st->progress, msg);
+	gtk_widget_set_visible(job->st->progress_box, TRUE);
+	return G_SOURCE_REMOVE;
+}
+
+static void callsign_progress(unsigned long done, unsigned long total, const char *msg,
+			      void *ud)
+{
+	CallsignJob *job = ud;
+
+	g_mutex_lock(&job->prog_lock);
+	job->done = done;
+	job->total = total;
+	if (msg && msg[0])
+		snprintf(job->msg, sizeof(job->msg), "%s", msg);
+	else
+		job->msg[0] = '\0';
+	if (!job->progress_idle)
+		job->progress_idle = g_idle_add(callsign_progress_idle, job);
+	g_mutex_unlock(&job->prog_lock);
+}
+
+static gpointer callsign_thread(gpointer data)
+{
+	CallsignJob *job = data;
+	struct cps_callsign_db_opts opts = {
+		.limit = job->limit,
+		.near_id = job->near_id,
+		.country = job->country,
+	};
+
+	job->result = job->backend->write_callsign_db(job->session, job->path, &opts,
+						      callsign_progress, job);
+	g_idle_add(callsign_finished_cb, job);
+	return NULL;
+}
+
+typedef struct {
+	AppState *st;
+	char *path;
+	GtkEntry *country;
+	GtkEntry *near;
+	GtkSpinButton *limit;
+	AdwDialog *dlg;
+} CallsignOpts;
+
+static void callsign_opts_free(CallsignOpts *o)
+{
+	if (!o)
+		return;
+	g_free(o->path);
+	g_free(o);
+}
+
+static void callsign_start_job(AppState *st, char *path, const char *country,
+			       size_t limit, uint32_t near_id)
+{
+	CallsignJob *job;
+
+	if (!st->session || !st->session->backend ||
+	    !st->session->backend->write_callsign_db) {
+		g_free(path);
+		cps_gtk_toast(st, "Callsign DB not supported for this radio");
+		return;
+	}
+	if (st->session->fd < 0) {
+		if (!st->session->backend->connect ||
+		    st->session->backend->connect(st->session, NULL) != 0) {
+			g_free(path);
+			cps_gtk_toast(st, "No radio detected for callsign DB write");
+			return;
+		}
+	}
+
+	job = g_new0(CallsignJob, 1);
+	job->st = st;
+	job->path = path;
+	job->country = country && country[0] ? g_strdup(country) : NULL;
+	job->limit = limit;
+	job->near_id = near_id;
+	job->backend = st->session->backend;
+	job->session = st->session;
+	g_mutex_init(&job->prog_lock);
+
+	progress_begin(st, "Writing callsign DB…");
+	cps_gtk_set_status(st, "Writing callsign DB…");
+	set_io_busy(st, 1);
+	g_thread_unref(g_thread_new("cps-callsign", callsign_thread, job));
+}
+
+static void callsign_opts_response(AdwAlertDialog *dlg, GAsyncResult *res, gpointer data)
+{
+	CallsignOpts *o = data;
+	const char *resp = adw_alert_dialog_choose_finish(dlg, res);
+	const char *country;
+	const char *near_txt;
+	size_t limit;
+	uint32_t near_id = 0;
+
+	if (!resp || strcmp(resp, "write") != 0) {
+		callsign_opts_free(o);
+		return;
+	}
+
+	country = gtk_editable_get_text(GTK_EDITABLE(o->country));
+	near_txt = gtk_editable_get_text(GTK_EDITABLE(o->near));
+	limit = (size_t)gtk_spin_button_get_value_as_int(o->limit);
+	if (near_txt && near_txt[0])
+		near_id = (uint32_t)strtoul(near_txt, NULL, 10);
+
+	callsign_start_job(o->st, o->path, country, limit, near_id);
+	o->path = NULL; /* ownership moved */
+	callsign_opts_free(o);
+}
+
+static void callsign_show_opts(AppState *st, char *path)
+{
+	CallsignOpts *o = g_new0(CallsignOpts, 1);
+	AdwDialog *dlg;
+	GtkWidget *box, *grid, *hint;
+
+	o->st = st;
+	o->path = path;
+
+	dlg = adw_alert_dialog_new("Write callsign database", NULL);
+	o->dlg = dlg;
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "cancel", "Cancel");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "write", "Write");
+	adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dlg), "write",
+						 ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dlg), "write");
+	adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dlg), "cancel");
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	hint = gtk_label_new(
+		"Filter by country before capacity clip (usa, germany, …).\n"
+		"Limit 0 = radio maximum. Oversize selections are clipped.");
+	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
+	gtk_widget_set_halign(hint, GTK_ALIGN_START);
+	gtk_box_append(GTK_BOX(box), hint);
+
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+
+	o->country = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(o->country, "Country (optional)");
+	gtk_widget_set_hexpand(GTK_WIDGET(o->country), TRUE);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Country"), 0, 0, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(o->country), 1, 0, 1, 1);
+
+	o->limit = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 500000, 1000));
+	gtk_spin_button_set_value(o->limit, 0);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Limit"), 0, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(o->limit), 1, 1, 1, 1);
+
+	o->near = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(o->near, "DMR ID (optional)");
+	gtk_entry_set_input_purpose(o->near, GTK_INPUT_PURPOSE_DIGITS);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Near ID"), 0, 2, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(o->near), 1, 2, 1, 1);
+
+	gtk_box_append(GTK_BOX(box), grid);
+	adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dlg), box);
+
+	adw_alert_dialog_choose(ADW_ALERT_DIALOG(dlg), GTK_WIDGET(st->win), NULL,
+				(GAsyncReadyCallback)callsign_opts_response, o);
+}
+
+static void callsign_file_chosen(GObject *src, GAsyncResult *res, gpointer data)
+{
+	AppState *st = data;
+	GFile *file;
+	char *path;
+
+	file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
+	if (!file)
+		return;
+	path = g_file_get_path(file);
+	g_object_unref(file);
+	if (!path)
+		return;
+
+	callsign_show_opts(st, path);
+}
+
+static void action_write_callsigns(GSimpleAction *a, GVariant *p, gpointer data)
+{
+	AppState *st = data;
+	GtkFileDialog *dlg;
+	GtkFileFilter *filt;
+	(void)a;
+	(void)p;
+
+	if (st->io_busy)
+		return;
+	if (!st->session || !st->session->backend ||
+	    !st->session->backend->write_callsign_db) {
+		cps_gtk_toast(st, "Open/read an AnyTone codeplug first");
+		return;
+	}
+
+	dlg = gtk_file_dialog_new();
+	gtk_file_dialog_set_title(dlg, "RadioID users.json");
+	filt = gtk_file_filter_new();
+	gtk_file_filter_set_name(filt, "users.json");
+	gtk_file_filter_add_pattern(filt, "*.json");
+	gtk_file_dialog_set_default_filter(dlg, filt);
+	gtk_file_dialog_open(dlg, GTK_WINDOW(st->win), NULL, callsign_file_chosen, st);
+}
+
 static void action_quit(GSimpleAction *a, GVariant *p, gpointer data)
 {
 	AppState *st = data;
@@ -891,6 +1169,7 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 		{ "save_as", action_save_as, NULL, NULL, NULL, { 0 } },
 		{ "read", action_read, NULL, NULL, NULL, { 0 } },
 		{ "write", action_write, NULL, NULL, NULL, { 0 } },
+		{ "write_callsigns", action_write_callsigns, NULL, NULL, NULL, { 0 } },
 		{ "quit", action_quit, NULL, NULL, NULL, { 0 } },
 	};
 	g_action_map_add_action_entries(G_ACTION_MAP(app), actions,
@@ -909,6 +1188,9 @@ static void on_activate(GtkApplication *app, gpointer user_data)
 
 	adw_header_bar_pack_start(hb, header_button("Open", "app.open"));
 	adw_header_bar_pack_start(hb, header_button("Save", "app.save"));
+	st->btn_callsigns = header_button("Callsigns", "app.write_callsigns");
+	gtk_widget_set_visible(st->btn_callsigns, FALSE);
+	adw_header_bar_pack_end(hb, st->btn_callsigns);
 	adw_header_bar_pack_end(hb, header_button("Write", "app.write"));
 	adw_header_bar_pack_end(hb, header_button("Read", "app.read"));
 	adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));

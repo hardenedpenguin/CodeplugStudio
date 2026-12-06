@@ -60,6 +60,14 @@ void at_bcd8_be_set(uint8_t *p, uint32_t val)
     at_put_u32_be(p, bcd);
 }
 
+void at_dmr_id_bcd_le_set(uint8_t *p, uint32_t no)
+{
+	p[3] = (uint8_t)(((no / 10000000) << 4) | ((no / 1000000) % 10));
+	p[2] = (uint8_t)(((no / 100000 % 10) << 4) | ((no / 10000) % 10));
+	p[1] = (uint8_t)(((no / 1000 % 10) << 4) | ((no / 100) % 10));
+	p[0] = (uint8_t)(((no / 10 % 10) << 4) | (no % 10));
+}
+
 uint8_t at_get_bits(uint8_t byte, unsigned start, unsigned width)
 {
     return (uint8_t)((byte >> start) & ((1u << width) - 1u));

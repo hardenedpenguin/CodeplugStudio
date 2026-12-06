@@ -1,7 +1,9 @@
 #define _DEFAULT_SOURCE
 
 #include "cps_backend.h"
+#include "callsigndb.h"
 #include "codeplug.h"
+#include "cps_userdb.h"
 #include "image.h"
 #include "protocol.h"
 
@@ -413,12 +415,87 @@ static int dm_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
 	return priv ? dm_cp_put_rx_group(&priv->image, in) : -1;
 }
 
+static int dm_write_callsign_db(struct cps_session *s, const char *users_json_path,
+				const struct cps_callsign_db_opts *opts,
+				cps_progress_fn cb, void *ud)
+{
+	struct dm_priv *priv = dm_priv(s);
+	struct cps_userdb db;
+	struct dm_csdb csdb;
+	struct cps_callsign_db_opts o = { 0 };
+	size_t maxn;
+	int i;
+
+	if (!s || !priv || !users_json_path || !users_json_path[0])
+		return -1;
+	if (opts)
+		o = *opts;
+
+	if (priv->dev.fd < 0) {
+		char path[256];
+
+		if (priv->path[0])
+			snprintf(path, sizeof(path), "%s", priv->path);
+		else if (dm_probe(path, sizeof(path)) != 0)
+			return -1;
+		if (dm_connect(s, path) != 0)
+			return -1;
+	}
+	if (priv->dev.state < 2 && dm_identify(&priv->dev) != 0)
+		return -1;
+
+	maxn = dm_callsigndb_max_entries();
+	cps_userdb_init(&db);
+	if (cps_userdb_load_json(&db, users_json_path) != 0) {
+		fprintf(stderr, "dm32uv: failed to load user DB '%s'\n",
+			users_json_path);
+		return -1;
+	}
+	if (cps_userdb_prepare_write(&db, o.country, o.limit, o.near_id, maxn,
+				     "DM-32UV", NULL) != 0) {
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	if (cb)
+		cb(0, 1, "encode", ud);
+	if (dm_callsigndb_encode(&csdb, db.users, db.count) != 0) {
+		fprintf(stderr, "dm32uv: callsign DB encode failed\n");
+		cps_userdb_free(&db);
+		return -1;
+	}
+	cps_userdb_free(&db);
+
+	if (dm_enter_program(&priv->dev) != 0) {
+		fprintf(stderr, "dm32uv: enter program mode failed\n");
+		dm_callsigndb_free(&csdb);
+		return -1;
+	}
+
+	for (i = 0; i < csdb.n_blocks; i++) {
+		uint32_t addr = csdb.base + (uint32_t)i * DM_BLOCK;
+
+		if (dm_write_block(&priv->dev, addr,
+				   csdb.data + (size_t)i * DM_BLOCK) != 0) {
+			fprintf(stderr, "dm32uv: callsign write failed @ 0x%06x\n",
+				addr);
+			dm_callsigndb_free(&csdb);
+			return -1;
+		}
+		if (cb)
+			cb((unsigned long)(i + 1), (unsigned long)csdb.n_blocks,
+			   "write", ud);
+	}
+	dm_callsigndb_free(&csdb);
+	return 0;
+}
+
 const struct cps_backend cps_backend_dm32uv = {
 	.id = "dm32uv",
 	.display_name = "Baofeng DM-32UV",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RX_GROUPS,
+			CPS_CAP_RX_GROUPS | CPS_CAP_CALLSIGN_DB,
 	.probe = dm_probe_wrap,
 	.open = dm_open_wrap,
 	.close = dm_close_wrap,
@@ -441,4 +518,5 @@ const struct cps_backend cps_backend_dm32uv = {
 	.put_scan_list = dm_put_scan_list,
 	.list_rx_groups = dm_list_rx_groups,
 	.put_rx_group = dm_put_rx_group,
+	.write_callsign_db = dm_write_callsign_db,
 };

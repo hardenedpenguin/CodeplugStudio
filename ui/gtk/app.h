@@ -46,6 +46,7 @@ struct AppState {
 	char *path;
 	int dirty;
 	int io_busy;
+	GtkWidget *btn_callsigns; /* CAP_CALLSIGN_DB */
 };
 
 void cps_gtk_set_status(AppState *st, const char *fmt, ...)

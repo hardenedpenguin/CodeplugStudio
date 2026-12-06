@@ -7,7 +7,8 @@ LIBS    ?= -lm -pthread
 
 BIN = codeplug-studio
 
-COMMON_SRCS = common/src/cps_util.c common/src/cps_serial.c common/src/cps_backends.c
+COMMON_SRCS = common/src/cps_util.c common/src/cps_serial.c common/src/cps_backends.c \
+	common/src/cps_userdb.c
 NICFW_SRCS = backends/nicfw/backend.c \
 	backends/nicfw/protocol.c \
 	backends/nicfw/eeprom.c \
@@ -20,14 +21,16 @@ ANYTONE_SRCS = backends/anytone/backend.c \
 	backends/anytone/codeplug.c \
 	backends/anytone/util.c \
 	backends/anytone/schema.c \
-	backends/anytone/schema_catalog.c
+	backends/anytone/schema_catalog.c \
+	backends/anytone/callsigndb.c
 TYT_SRCS = backends/tyt/backend.c \
 	backends/tyt/dfu.c \
 	backends/tyt/protocol.c \
 	backends/tyt/image.c \
 	backends/tyt/codeplug.c \
 	backends/tyt/settings.c \
-	backends/tyt/util.c
+	backends/tyt/util.c \
+	backends/tyt/callsigndb.c
 RADIODDITY_SRCS = backends/radioddity/backend.c \
 	backends/radioddity/hid.c \
 	backends/radioddity/protocol.c \
@@ -38,7 +41,8 @@ OPENGD77_SRCS = backends/opengd77/backend.c \
 	backends/opengd77/protocol.c \
 	backends/opengd77/image.c \
 	backends/opengd77/codeplug.c \
-	backends/opengd77/util.c
+	backends/opengd77/util.c \
+	backends/opengd77/callsigndb.c
 RADIOFOUNDRY_SRCS = backends/radiofoundry/backend.c \
 	backends/radiofoundry/debuglink.c \
 	backends/radiofoundry/lz4_block.c \
@@ -47,7 +51,8 @@ DM32UV_SRCS = backends/dm32uv/backend.c \
 	backends/dm32uv/protocol.c \
 	backends/dm32uv/image.c \
 	backends/dm32uv/codeplug.c \
-	backends/dm32uv/util.c
+	backends/dm32uv/util.c \
+	backends/dm32uv/callsigndb.c
 GD73_SRCS = backends/gd73/backend.c \
 	backends/gd73/protocol.c \
 	backends/gd73/image.c \

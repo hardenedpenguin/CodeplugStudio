@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | RadioFoundry cps-fast (debug-link CODEPLUG) |
+| Last milestone | Callsign DB: AnyTone + TYT + OpenGD77/RF + DM-32UV |
 
 ## Done
 
@@ -89,10 +89,15 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **OpenRTX header + channel geo** — Settings edits OBCF author/description; channels edit descr + lat/lon/alt
 - [x] **RadioFoundry backend** — open-firmware CPS on `1fc9:0094` (USB product split from OpenGD77); `.rfcp`; channels/contacts/zones/scan/RX groups/radio ID; save-reboot on write
 - [x] **RadioFoundry cps-fast** — debug-link CODEPLUG (`0x1C`): 4 KB LZ4 blocks, CRC-32 delta read/write, staged commit when available; openfw CPS fallback
+- [x] **D578UV Plus / II first-class** — catalog alias `D578UV2` reuses D578UV CPS map (same as vendor CPS / qdmr); no longer framed as missing schema
+- [x] **qdmr radio-alias coverage** — TYT/Baofeng DM-1701 + Retevis aliases documented; OpenGD77 display covers OpenMD9600 / OpenDM1701 family
+- [x] **AnyTone callsign DB** — load radioid.net `users.json`, encode D868/D878UV2 layouts, write via CLI `callsign-db` / GTK Callsigns
+- [x] **Callsign DB capacity + country filter** — preflight reports loaded/filtered/write vs radio max; `--country` / GTK country field (aliases: usa, germany, …)
+- [x] **TYT / OpenGD77 / RadioFoundry / DM-32UV callsign DB** — shared prepare path; TyT DFU @`0x200000`; OpenFW FLASH 6-bit pack (GD77/`0x30000`, UV380/`0x50000`); DM-32UV @`0x278000` write-as-addr
 
 ## Next (in order)
 
-_(none queued)_
+1. In-app download of radioid.net `users.json` (cache under XDG data)
 
 ## Radio roadmap notes
 

@@ -35,6 +35,16 @@ static const struct at_schema_id CATALOG[] = {
 		.nregions = AT_REGIONS_D578UV_V121_COUNT,
 	},
 	{
+		/* D578UV Plus / II (USB Identify D578UV2, FW V2.xx) shares the same
+		 * CPS map as D578UV / III (FW V1.xx); only firmware differs. */
+		.key = "d578uv2_v1.21",
+		.model_id = "D578UV2",
+		.cps_firmware = "1.21",
+		.json_name = "d578uv_v1.21.json",
+		.regions = AT_REGIONS_D578UV_V121,
+		.nregions = AT_REGIONS_D578UV_V121_COUNT,
+	},
+	{
 		/* D868UV/E: 0x2000 channel banks, no roaming/AES/ARC4 of D878. */
 		.key = "d868uve",
 		.model_id = "D868UVE",
@@ -91,10 +101,9 @@ static const char *canonical_model(const char *model)
 	if (model_eq(model, "D578UV") || model_eq(model, "D578UV3") ||
 	    model_eq(model, "D578UVIII"))
 		return "D578UV";
-	/* D578UV II uses a different FW line; no dedicated schema yet — fall back
-	 * to the D578UV/III map with a warning at the call site. */
+	/* Plus / II identifies as D578UV2; same CPS as D578UV/III. */
 	if (model_eq(model, "D578UV2") || model_eq(model, "D578UVII"))
-		return "D578UV";
+		return "D578UV2";
 	if (model_eq(model, "D868UV") || model_eq(model, "D868UVE"))
 		return "D868UVE";
 	if (model_eq(model, "D6X2UV"))

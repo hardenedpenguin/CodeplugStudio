@@ -21,6 +21,7 @@ enum cps_capability {
 	CPS_CAP_POWER_TABLES = 1u << 8,
 	CPS_CAP_SETTINGS = 1u << 9,
 	CPS_CAP_RX_GROUPS = 1u << 10,
+	CPS_CAP_CALLSIGN_DB = 1u << 11, /* radio callsign / user DB upload */
 };
 
 /*
@@ -283,6 +284,13 @@ struct cps_session {
 typedef void (*cps_progress_fn)(unsigned long done, unsigned long total,
 				const char *msg, void *ud);
 
+/* Options for write_callsign_db (all fields optional / zero = default). */
+struct cps_callsign_db_opts {
+	size_t limit; /* 0 = device max */
+	uint32_t near_id; /* 0 = no near-sort; else keep nearest then clip */
+	const char *country; /* NULL/"" = all; else filter (see cps_userdb) */
+};
+
 struct cps_backend {
 	const char *id;
 	const char *display_name;
@@ -333,6 +341,10 @@ struct cps_backend {
 	/* Optional settings blob (AnyTone schema JSON object string). */
 	int (*get_optional_json)(struct cps_session *s, char **json_out);
 	int (*put_optional_json)(struct cps_session *s, const char *json);
+	/* Optional callsign / user DB upload (radioid.net users.json encoded). */
+	int (*write_callsign_db)(struct cps_session *s, const char *users_json_path,
+				 const struct cps_callsign_db_opts *opts,
+				 cps_progress_fn cb, void *ud);
 };
 
 /* NULL-terminated list of registered backends. */

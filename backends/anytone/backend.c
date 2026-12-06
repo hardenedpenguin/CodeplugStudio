@@ -2,8 +2,10 @@
 
 #include "cps_backend.h"
 #include "cps_serial.h"
+#include "cps_userdb.h"
 #include "cps_util.h"
 
+#include "callsigndb.h"
 #include "codeplug.h"
 #include "image.h"
 #include "protocol.h"
@@ -516,6 +518,163 @@ static int at_write_parts(struct cps_session *s, uint32_t io_mask,
 static int at_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	return at_write_parts(s, CPS_IO_ALL, cb, ud);
+}
+
+struct at_csdb_write_ctx {
+	struct at_image *img;
+	cps_progress_fn cb;
+	void *ud;
+};
+
+static int do_csdb_write(int fd, void *ctx)
+{
+	struct at_csdb_write_ctx *c = ctx;
+	struct at_progress_ctx pctx = { .cb = c->cb, .ud = c->ud };
+	return at_restore_image(fd, c->img, at_progress_adapt, &pctx);
+}
+
+static int at_write_callsign_db(struct cps_session *s, const char *users_json_path,
+				const struct cps_callsign_db_opts *opts,
+				cps_progress_fn cb, void *ud)
+{
+	struct at_priv *priv = at_priv(s);
+	struct cps_userdb db;
+	struct at_image img;
+	struct at_radio_info info;
+	struct at_csdb_write_ctx wctx;
+	struct cps_callsign_db_opts o = { 0 };
+	char model[16];
+	size_t maxn, loaded, after_country, after_near, to_write;
+	int rc = -1;
+
+	if (!s || !priv || !users_json_path || !users_json_path[0])
+		return -1;
+	if (opts)
+		o = *opts;
+
+	cps_userdb_init(&db);
+	if (cps_userdb_load_json(&db, users_json_path) != 0) {
+		fprintf(stderr, "anytone: failed to load user DB '%s'\n",
+			users_json_path);
+		return -1;
+	}
+	loaded = db.count;
+
+	if (o.country && o.country[0]) {
+		cps_userdb_filter_country(&db, o.country);
+		after_country = db.count;
+		if (after_country == 0) {
+			fprintf(stderr,
+				"anytone: no callsigns match country filter '%s' "
+				"(loaded %zu)\n",
+				o.country, loaded);
+			cps_userdb_free(&db);
+			return -1;
+		}
+	} else {
+		after_country = loaded;
+	}
+
+	/* Prefer nearest IDs when requested, then clip, then re-sort by ID for index. */
+	if (o.near_id)
+		cps_userdb_sort_near(&db, o.near_id);
+	else
+		cps_userdb_sort_by_id(&db);
+	after_near = db.count;
+
+	/* Identify live model for layout selection. */
+	if (s->fd < 0 && at_connect(s, NULL) != 0) {
+		cps_userdb_free(&db);
+		return -1;
+	}
+	{
+		struct at_id_ctx ictx;
+
+		memset(&ictx, 0, sizeof(ictx));
+		if (with_program_mode(s->fd, do_identify, &ictx) != 0) {
+			at_drop_fd(s);
+			cps_userdb_free(&db);
+			return -1;
+		}
+		info = ictx.info;
+		snprintf(model, sizeof(model), "%s", info.model);
+		snprintf(priv->radio_model, sizeof(priv->radio_model), "%s",
+			 info.model);
+	}
+	at_drop_fd(s);
+
+	maxn = at_callsigndb_max_entries(model);
+	if (maxn == 0) {
+		fprintf(stderr, "anytone: callsign DB not supported for model %s\n",
+			model);
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	to_write = after_near;
+	if (o.limit && o.limit < to_write)
+		to_write = o.limit;
+	if (to_write > maxn) {
+		fprintf(stderr,
+			"anytone: selection has %zu entries; radio %s holds %zu — "
+			"writing first %zu",
+			after_near, model, maxn, maxn);
+		if (o.near_id)
+			fprintf(stderr, " (nearest to %u)", o.near_id);
+		fputc('\n', stderr);
+		to_write = maxn;
+	}
+	cps_userdb_truncate(&db, to_write);
+	/* Index requires ascending IDs regardless of --near selection order. */
+	cps_userdb_sort_by_id(&db);
+
+	fprintf(stderr,
+		"anytone: callsign DB %s — loaded %zu",
+		at_model_friendly(model), loaded);
+	if (o.country && o.country[0])
+		fprintf(stderr, ", country '%s' → %zu", o.country, after_country);
+	if (o.near_id)
+		fprintf(stderr, ", near %u", o.near_id);
+	fprintf(stderr, ", writing %zu / capacity %zu\n", db.count, maxn);
+
+	if (db.count == 0) {
+		fprintf(stderr, "anytone: nothing to write\n");
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	at_image_init(&img);
+	if (cb)
+		cb(0, 1, "encode", ud);
+	if (at_callsigndb_encode(&img, model, db.users, db.count) != 0) {
+		fprintf(stderr, "anytone: callsign DB encode failed\n");
+		at_image_free(&img);
+		cps_userdb_free(&db);
+		return -1;
+	}
+	cps_userdb_free(&db);
+
+	wctx.img = &img;
+	wctx.cb = cb;
+	wctx.ud = ud;
+
+	for (int attempt = 0; attempt < 3; attempt++) {
+		if (s->fd < 0 && at_connect(s, NULL) != 0)
+			break;
+		if (with_program_mode(s->fd, do_csdb_write, &wctx) == 0) {
+			rc = 0;
+			at_drop_fd(s);
+			break;
+		}
+		at_drop_fd(s);
+		if (attempt == 2)
+			break;
+		if (at_reopen(s) != 0)
+			break;
+	}
+
+	at_image_free(&img);
+	return rc;
 }
 
 static int at_import_file(struct cps_session *s, const char *path)
@@ -1320,10 +1479,11 @@ static int at_put_optional_json(struct cps_session *s, const char *json)
 
 const struct cps_backend cps_backend_anytone = {
 	.id = "anytone",
-	.display_name = "Anytone / BTECH (D878UV, D578UV, DMR-6X2UV)",
+	.display_name = "Anytone / BTECH (D878UV, D578UV/Plus, DMR-6X2UV)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RADIO_IDS | CPS_CAP_RX_GROUPS | CPS_CAP_APRS,
+			CPS_CAP_RADIO_IDS | CPS_CAP_RX_GROUPS | CPS_CAP_APRS |
+			CPS_CAP_CALLSIGN_DB,
 	.probe = at_probe,
 	.open = at_open,
 	.close = at_close,
@@ -1352,4 +1512,5 @@ const struct cps_backend cps_backend_anytone = {
 	.put_rx_group = at_put_rx_group,
 	.get_optional_json = at_get_optional_json,
 	.put_optional_json = at_put_optional_json,
+	.write_callsign_db = at_write_callsign_db,
 };

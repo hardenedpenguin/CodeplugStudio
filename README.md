@@ -12,11 +12,11 @@ contacts, zones, settings, …).
 
 | Backend | Radios | Format |
 |---------|--------|--------|
-| **anytone** | Anytone D878UV / D878UV II / D578UV / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | `.atcp` |
+| **anytone** | Anytone D878UV / D878UV II / D578UV / Plus (II) / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | `.atcp` |
 | **nicfw** | TIDRADIO TD-H3 (nicFW) | `.h3cp` |
-| **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | `.tytcp` / `.rdt` |
+| **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis RT82; Baofeng DM-1701 / RT84 | `.tytcp` / `.rdt` |
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
-| **opengd77** | OpenGD77 / OpenUV380 | `.ogdcp` |
+| **opengd77** | OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701 | `.ogdcp` |
 | **radiofoundry** | RadioFoundry firmware (openfw CPS + cps-fast) | `.rfcp` |
 | **dm32uv** | Baofeng DM-32UV | `.d32cp` |
 | **gd73** | Radioddity GD-73 | `.g73cp` |

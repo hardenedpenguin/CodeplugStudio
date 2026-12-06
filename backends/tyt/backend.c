@@ -1,7 +1,9 @@
 #define _DEFAULT_SOURCE
 
 #include "cps_backend.h"
+#include "callsigndb.h"
 #include "codeplug.h"
+#include "cps_userdb.h"
 #include "dfu.h"
 #include "image.h"
 #include "protocol.h"
@@ -133,14 +135,19 @@ static void map_model_name(const char *id, char *model, size_t model_sz)
 		snprintf(model, model_sz, "TYT");
 		return;
 	}
+	/* DFU Identify strings (qdmr TyTInterface); Retevis aliases noted in docs. */
 	if (strcmp(id, "DR780") == 0)
-		snprintf(model, model_sz, "MD-380");
+		snprintf(model, model_sz, "MD-380"); /* RT8 */
 	else if (strcmp(id, "MD390") == 0)
 		snprintf(model, model_sz, "MD-390");
+	else if (strcmp(id, "MD-UV380") == 0)
+		snprintf(model, model_sz, "MD-UV380");
+	else if (strcmp(id, "MD-UV390") == 0)
+		snprintf(model, model_sz, "MD-UV390"); /* RT3S */
 	else if (strcmp(id, "2017") == 0)
-		snprintf(model, model_sz, "MD-2017");
+		snprintf(model, model_sz, "MD-2017"); /* RT82 */
 	else if (strcmp(id, "DM-1701") == 0)
-		snprintf(model, model_sz, "DM-1701");
+		snprintf(model, model_sz, "DM-1701"); /* RT84 */
 	else
 		snprintf(model, model_sz, "%s", id);
 }
@@ -390,12 +397,85 @@ static int tyt_put_settings(struct cps_session *s, const struct cps_settings *in
 	return priv ? tyt_cp_put_settings(&priv->image, in) : -1;
 }
 
+static int tyt_write_callsign_db(struct cps_session *s, const char *users_json_path,
+				 const struct cps_callsign_db_opts *opts,
+				 cps_progress_fn cb, void *ud)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+	struct cps_userdb db;
+	struct tyt_csdb csdb;
+	struct cps_callsign_db_opts o = { 0 };
+	size_t maxn;
+	char label[48];
+
+	if (!s || !priv || !users_json_path || !users_json_path[0])
+		return -1;
+	if (opts)
+		o = *opts;
+
+	if (!priv->dfu) {
+		if (tyt_connect(s, NULL) != 0)
+			return -1;
+	}
+	if (!priv->radio_id[0])
+		(void)tyt_identify(priv->dfu, priv->radio_id, sizeof(priv->radio_id));
+
+	maxn = tyt_callsigndb_max_entries(priv->radio_id);
+	if (maxn == 0) {
+		fprintf(stderr,
+			"tyt: callsign DB not supported on MD-380/390 family\n");
+		return -1;
+	}
+
+	map_model_name(priv->radio_id, label, sizeof(label));
+	cps_userdb_init(&db);
+	if (cps_userdb_load_json(&db, users_json_path) != 0) {
+		fprintf(stderr, "tyt: failed to load user DB '%s'\n",
+			users_json_path);
+		return -1;
+	}
+	if (cps_userdb_prepare_write(&db, o.country, o.limit, o.near_id, maxn,
+				     label, NULL) != 0) {
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	if (cb)
+		cb(0, 1, "encode", ud);
+	if (tyt_callsigndb_encode(&csdb, db.users, db.count) != 0) {
+		fprintf(stderr, "tyt: callsign DB encode failed\n");
+		cps_userdb_free(&db);
+		return -1;
+	}
+	cps_userdb_free(&db);
+
+	if (cb)
+		cb(0, 2, "erase", ud);
+	if (tyt_mem_erase(priv->dfu, csdb.addr, csdb.size) != 0) {
+		fprintf(stderr, "tyt: callsign DB erase failed\n");
+		tyt_callsigndb_free(&csdb);
+		return -1;
+	}
+	if (cb)
+		cb(1, 2, "write", ud);
+	if (tyt_mem_write(priv->dfu, csdb.addr, csdb.data, csdb.size) != 0) {
+		fprintf(stderr, "tyt: callsign DB write failed\n");
+		tyt_callsigndb_free(&csdb);
+		return -1;
+	}
+	if (cb)
+		cb(2, 2, "done", ud);
+	tyt_callsigndb_free(&csdb);
+	return 0;
+}
+
 const struct cps_backend cps_backend_tyt = {
 	.id = "tyt",
-	.display_name = "TYT / Retevis (MD-UV380/390, MD-380/390, MD-2017, …)",
+	.display_name =
+		"TYT / Retevis / Baofeng (MD-UV380/390, MD-380/390, MD-2017, DM-1701)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
 			CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS | CPS_CAP_RX_GROUPS |
-			CPS_CAP_RADIO_IDS | CPS_CAP_SETTINGS,
+			CPS_CAP_RADIO_IDS | CPS_CAP_SETTINGS | CPS_CAP_CALLSIGN_DB,
 	.probe = tyt_probe,
 	.open = tyt_open,
 	.close = tyt_close,
@@ -422,4 +502,5 @@ const struct cps_backend cps_backend_tyt = {
 	.put_radio_id = tyt_put_radio_id,
 	.get_settings = tyt_get_settings,
 	.put_settings = tyt_put_settings,
+	.write_callsign_db = tyt_write_callsign_db,
 };

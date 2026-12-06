@@ -25,7 +25,7 @@ const char *at_model_friendly(const char *model)
 	    strcmp(model, "D578UVIII") == 0)
 		return "Anytone AT-D578UV / III";
 	if (strcmp(model, "D578UV2") == 0 || strcmp(model, "D578UVII") == 0)
-		return "Anytone AT-D578UV II";
+		return "Anytone AT-D578UV Plus (II)";
 	if (strcmp(model, "D868UV") == 0 || strcmp(model, "D868UVE") == 0)
 		return "Anytone AT-D868UVE";
 	if (strcmp(model, "D168UV") == 0)
