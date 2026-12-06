@@ -138,6 +138,41 @@ struct cps_settings {
 	uint8_t boot_zone; /* zone number */
 	uint8_t boot_channel_a; /* index within zone Channel A list */
 	uint8_t boot_channel_b; /* index within zone Channel B list */
+
+	/* TYT menu visibility @ 0x0020f0 (qdmr MenuSettingsElement) */
+	uint8_t menu_hang_s; /* 0 = infinite */
+	uint8_t menu_text_message;
+	uint8_t menu_call_alert;
+	uint8_t menu_contact_edit;
+	uint8_t menu_manual_dial;
+	uint8_t menu_radio_check;
+	uint8_t menu_remote_monitor;
+	uint8_t menu_radio_enable;
+	uint8_t menu_radio_disable;
+	uint8_t menu_scan;
+	uint8_t menu_scan_edit;
+	uint8_t menu_call_log_missed;
+	uint8_t menu_call_log_answered;
+	uint8_t menu_call_log_outgoing;
+	uint8_t menu_talkaround;
+	uint8_t menu_alert_tone;
+	uint8_t menu_power;
+	uint8_t menu_backlight;
+	uint8_t menu_boot_screen;
+	uint8_t menu_keypad_lock;
+	uint8_t menu_led;
+	uint8_t menu_squelch;
+	uint8_t menu_vox;
+	uint8_t menu_password;
+	uint8_t menu_display_mode;
+	uint8_t menu_radio_prog; /* show; image bit is inverted */
+
+	/* TYT side buttons @ 0x002100 (qdmr ButtonAction codes) */
+	uint8_t side_btn1_short;
+	uint8_t side_btn1_long;
+	uint8_t side_btn2_short;
+	uint8_t side_btn2_long;
+	uint16_t long_press_ms;
 };
 
 struct cps_band_plan {

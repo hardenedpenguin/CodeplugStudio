@@ -135,6 +135,49 @@ int tyt_settings_from_image(const struct tyt_image *img, struct cps_settings *ou
 			out->boot_channel_b = boot[0x06];
 		}
 	}
+
+	{
+		const uint8_t *menu = tyt_image_ptr(img, TYT_ADDR_MENU, TYT_MENU_SIZE);
+		if (menu) {
+			out->menu_hang_s = menu[0x00];
+			out->menu_text_message = tyt_get_bits(menu[0x01], 0, 1);
+			out->menu_call_alert = tyt_get_bits(menu[0x01], 1, 1);
+			out->menu_contact_edit = tyt_get_bits(menu[0x01], 2, 1);
+			out->menu_manual_dial = tyt_get_bits(menu[0x01], 3, 1);
+			out->menu_radio_check = tyt_get_bits(menu[0x01], 4, 1);
+			out->menu_remote_monitor = tyt_get_bits(menu[0x01], 5, 1);
+			out->menu_radio_enable = tyt_get_bits(menu[0x01], 6, 1);
+			out->menu_radio_disable = tyt_get_bits(menu[0x01], 7, 1);
+			out->menu_scan = tyt_get_bits(menu[0x02], 1, 1);
+			out->menu_scan_edit = tyt_get_bits(menu[0x02], 2, 1);
+			out->menu_call_log_missed = tyt_get_bits(menu[0x02], 3, 1);
+			out->menu_call_log_answered = tyt_get_bits(menu[0x02], 4, 1);
+			out->menu_call_log_outgoing = tyt_get_bits(menu[0x02], 5, 1);
+			out->menu_talkaround = tyt_get_bits(menu[0x02], 6, 1);
+			out->menu_alert_tone = tyt_get_bits(menu[0x02], 7, 1);
+			out->menu_power = tyt_get_bits(menu[0x03], 0, 1);
+			out->menu_backlight = tyt_get_bits(menu[0x03], 1, 1);
+			out->menu_boot_screen = tyt_get_bits(menu[0x03], 2, 1);
+			out->menu_keypad_lock = tyt_get_bits(menu[0x03], 3, 1);
+			out->menu_led = tyt_get_bits(menu[0x03], 4, 1);
+			out->menu_squelch = tyt_get_bits(menu[0x03], 5, 1);
+			out->menu_vox = tyt_get_bits(menu[0x03], 7, 1);
+			out->menu_password = tyt_get_bits(menu[0x04], 0, 1);
+			out->menu_display_mode = tyt_get_bits(menu[0x04], 1, 1);
+			out->menu_radio_prog = tyt_get_bits(menu[0x04], 2, 1) ? 0 : 1;
+		}
+	}
+
+	{
+		const uint8_t *btn = tyt_image_ptr(img, TYT_ADDR_BUTTON, TYT_BUTTON_SIZE);
+		if (btn) {
+			out->side_btn1_short = btn[0x02];
+			out->side_btn1_long = btn[0x03];
+			out->side_btn2_short = btn[0x04];
+			out->side_btn2_long = btn[0x05];
+			out->long_press_ms = (uint16_t)btn[0x11] * 250u;
+		}
+	}
 	return 0;
 }
 
@@ -289,6 +332,54 @@ int tyt_settings_to_image(struct tyt_image *img, const struct cps_settings *in)
 				boot[0x04] = in->boot_channel_a;
 			if (in->boot_channel_b >= 1)
 				boot[0x06] = in->boot_channel_b;
+		}
+	}
+
+	{
+		uint8_t *menu = tyt_image_ptr_mut(img, TYT_ADDR_MENU, TYT_MENU_SIZE);
+		if (menu) {
+			menu[0x00] = in->menu_hang_s;
+			tyt_set_bits(&menu[0x01], 0, 1, in->menu_text_message ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 1, 1, in->menu_call_alert ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 2, 1, in->menu_contact_edit ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 3, 1, in->menu_manual_dial ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 4, 1, in->menu_radio_check ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 5, 1, in->menu_remote_monitor ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 6, 1, in->menu_radio_enable ? 1 : 0);
+			tyt_set_bits(&menu[0x01], 7, 1, in->menu_radio_disable ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 1, 1, in->menu_scan ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 2, 1, in->menu_scan_edit ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 3, 1, in->menu_call_log_missed ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 4, 1, in->menu_call_log_answered ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 5, 1, in->menu_call_log_outgoing ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 6, 1, in->menu_talkaround ? 1 : 0);
+			tyt_set_bits(&menu[0x02], 7, 1, in->menu_alert_tone ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 0, 1, in->menu_power ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 1, 1, in->menu_backlight ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 2, 1, in->menu_boot_screen ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 3, 1, in->menu_keypad_lock ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 4, 1, in->menu_led ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 5, 1, in->menu_squelch ? 1 : 0);
+			tyt_set_bits(&menu[0x03], 7, 1, in->menu_vox ? 1 : 0);
+			tyt_set_bits(&menu[0x04], 0, 1, in->menu_password ? 1 : 0);
+			tyt_set_bits(&menu[0x04], 1, 1, in->menu_display_mode ? 1 : 0);
+			tyt_set_bits(&menu[0x04], 2, 1, in->menu_radio_prog ? 0 : 1);
+		}
+	}
+
+	{
+		uint8_t *btn = tyt_image_ptr_mut(img, TYT_ADDR_BUTTON, TYT_BUTTON_SIZE);
+		if (btn) {
+			unsigned v;
+
+			btn[0x02] = in->side_btn1_short;
+			btn[0x03] = in->side_btn1_long;
+			btn[0x04] = in->side_btn2_short;
+			btn[0x05] = in->side_btn2_long;
+			v = in->long_press_ms / 250u;
+			if (v > 255)
+				v = 255;
+			btn[0x11] = (uint8_t)v;
 		}
 	}
 	return 0;

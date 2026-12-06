@@ -63,11 +63,13 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Dedicated D868UVE / D6X2UV / D6X2UV2 dump memmaps** — synthesized from qdmr Offsets (0x2000 ch banks / AES@0x025c…); D168UV catalog entry reuses D878UV map
 - [x] **Dedicated D868 / D6X2 optional-settings JSON** — `d868uve.json` / `d6x2uv.json` / `d6x2uv2.json` (GS/APRS/extension/AES·ARC4 layouts from qdmr)
 
+- [x] **TYT menu / button settings** — menu hang + visibility bits @`0x0020f0`, side-button actions + long-press @`0x002100`
+
 ## Next (in order)
 
-1. [ ] TYT menu / button settings blocks
-2. [ ] Master-detail for contacts / scan / RX groups / radio IDs
-3. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+1. [ ] Master-detail for contacts / scan / RX groups / radio IDs
+2. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
+3. [ ] TYT one-touch / UV380-only menu extras (GPS, recording, zone edit, …)
 
 ## Radio roadmap notes
 

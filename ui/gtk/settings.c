@@ -65,6 +65,38 @@ typedef struct {
 	AdwSpinRow *boot_zone;
 	AdwSpinRow *boot_channel_a;
 	AdwSpinRow *boot_channel_b;
+	/* TYT menu / buttons */
+	AdwSpinRow *menu_hang_s;
+	AdwSwitchRow *menu_text_message;
+	AdwSwitchRow *menu_call_alert;
+	AdwSwitchRow *menu_contact_edit;
+	AdwSwitchRow *menu_manual_dial;
+	AdwSwitchRow *menu_radio_check;
+	AdwSwitchRow *menu_remote_monitor;
+	AdwSwitchRow *menu_radio_enable;
+	AdwSwitchRow *menu_radio_disable;
+	AdwSwitchRow *menu_scan;
+	AdwSwitchRow *menu_scan_edit;
+	AdwSwitchRow *menu_call_log_missed;
+	AdwSwitchRow *menu_call_log_answered;
+	AdwSwitchRow *menu_call_log_outgoing;
+	AdwSwitchRow *menu_talkaround;
+	AdwSwitchRow *menu_alert_tone;
+	AdwSwitchRow *menu_power;
+	AdwSwitchRow *menu_backlight;
+	AdwSwitchRow *menu_boot_screen;
+	AdwSwitchRow *menu_keypad_lock;
+	AdwSwitchRow *menu_led;
+	AdwSwitchRow *menu_squelch;
+	AdwSwitchRow *menu_vox;
+	AdwSwitchRow *menu_password;
+	AdwSwitchRow *menu_display_mode;
+	AdwSwitchRow *menu_radio_prog;
+	AdwComboRow *side_btn1_short;
+	AdwComboRow *side_btn1_long;
+	AdwComboRow *side_btn2_short;
+	AdwComboRow *side_btn2_long;
+	AdwSpinRow *long_press_ms;
 } SettingsForm;
 
 static const guint STEP_HZ[] = { 1250, 2500, 5000, 6250, 12500, 25000, 50000 };
@@ -139,6 +171,69 @@ static AdwComboRow *combo_row(AdwPreferencesGroup *g, const char *title,
 	adw_combo_row_set_selected(row, selected < n ? selected : 0);
 	adw_preferences_group_add(g, GTK_WIDGET(row));
 	return row;
+}
+
+/* qdmr TyTButtonSettings::ButtonAction codes (stock UV380 set). */
+static const struct {
+	uint8_t code;
+	const char *label;
+} TYT_BTN_ACTIONS[] = {
+	{ 0, "Disabled" },
+	{ 1, "Toggle all alert tones" },
+	{ 2, "Emergency on" },
+	{ 3, "Emergency off" },
+	{ 4, "Power select" },
+	{ 5, "Monitor toggle" },
+	{ 6, "Nuisance delete" },
+	{ 7, "One-touch 1" },
+	{ 8, "One-touch 2" },
+	{ 9, "One-touch 3" },
+	{ 10, "One-touch 4" },
+	{ 11, "One-touch 5" },
+	{ 12, "One-touch 6" },
+	{ 13, "Repeater / talkaround" },
+	{ 14, "Scan toggle" },
+	{ 21, "Squelch toggle" },
+	{ 22, "Privacy toggle" },
+	{ 23, "VOX toggle" },
+	{ 24, "Zone up" },
+	{ 26, "Battery indicator" },
+	{ 30, "Manual dial (private)" },
+	{ 31, "Lone worker toggle" },
+	{ 34, "Record toggle" },
+	{ 35, "Record playback" },
+	{ 36, "Record delete all" },
+	{ 38, "1750 Hz tone" },
+	{ 47, "Switch A/B" },
+	{ 55, "Zone down" },
+};
+
+static guint tyt_btn_index(uint8_t code)
+{
+	for (guint i = 0; i < G_N_ELEMENTS(TYT_BTN_ACTIONS); i++) {
+		if (TYT_BTN_ACTIONS[i].code == code)
+			return i;
+	}
+	return 0;
+}
+
+static uint8_t tyt_btn_code(guint index)
+{
+	if (index >= G_N_ELEMENTS(TYT_BTN_ACTIONS))
+		return 0;
+	return TYT_BTN_ACTIONS[index].code;
+}
+
+static AdwComboRow *tyt_btn_combo(AdwPreferencesGroup *g, const char *title,
+				  uint8_t code)
+{
+	const char *labels[G_N_ELEMENTS(TYT_BTN_ACTIONS) + 1];
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(TYT_BTN_ACTIONS); i++)
+		labels[i] = TYT_BTN_ACTIONS[i].label;
+	labels[i] = NULL;
+	return combo_row(g, title, labels, tyt_btn_index(code));
 }
 
 static uint32_t parse_u32(const char *t)
@@ -347,6 +442,54 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 	if (form->boot_channel_b)
 		s.boot_channel_b = (uint8_t)adw_spin_row_get_value(form->boot_channel_b);
 
+	if (form->side_btn1_short)
+		s.side_btn1_short =
+			tyt_btn_code(adw_combo_row_get_selected(form->side_btn1_short));
+	if (form->side_btn1_long)
+		s.side_btn1_long =
+			tyt_btn_code(adw_combo_row_get_selected(form->side_btn1_long));
+	if (form->side_btn2_short)
+		s.side_btn2_short =
+			tyt_btn_code(adw_combo_row_get_selected(form->side_btn2_short));
+	if (form->side_btn2_long)
+		s.side_btn2_long =
+			tyt_btn_code(adw_combo_row_get_selected(form->side_btn2_long));
+	if (form->long_press_ms)
+		s.long_press_ms = (uint16_t)adw_spin_row_get_value(form->long_press_ms);
+	if (form->menu_hang_s)
+		s.menu_hang_s = (uint8_t)adw_spin_row_get_value(form->menu_hang_s);
+#define MENU_SW(field)                                                         \
+	do {                                                                   \
+		if (form->field)                                               \
+			s.field = adw_switch_row_get_active(form->field) ? 1 : 0; \
+	} while (0)
+	MENU_SW(menu_text_message);
+	MENU_SW(menu_call_alert);
+	MENU_SW(menu_contact_edit);
+	MENU_SW(menu_manual_dial);
+	MENU_SW(menu_radio_check);
+	MENU_SW(menu_remote_monitor);
+	MENU_SW(menu_radio_enable);
+	MENU_SW(menu_radio_disable);
+	MENU_SW(menu_scan);
+	MENU_SW(menu_scan_edit);
+	MENU_SW(menu_call_log_missed);
+	MENU_SW(menu_call_log_answered);
+	MENU_SW(menu_call_log_outgoing);
+	MENU_SW(menu_talkaround);
+	MENU_SW(menu_alert_tone);
+	MENU_SW(menu_power);
+	MENU_SW(menu_backlight);
+	MENU_SW(menu_boot_screen);
+	MENU_SW(menu_keypad_lock);
+	MENU_SW(menu_led);
+	MENU_SW(menu_squelch);
+	MENU_SW(menu_vox);
+	MENU_SW(menu_password);
+	MENU_SW(menu_display_mode);
+	MENU_SW(menu_radio_prog);
+#undef MENU_SW
+
 	if (st->session->backend->put_settings(st->session, &s) != 0) {
 		cps_gtk_toast(st, "Failed to apply settings");
 		return;
@@ -468,6 +611,51 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 			  s->radio_prog_pw_enabled ? buf : "", 8);
 	form->pc_prog_password =
 		entry_row(g, "PC programming password", s->pc_prog_password, 8);
+
+	g = group_new(page, "Side buttons",
+		      "Programmable side-key actions (qdmr ButtonAction codes)");
+	form->side_btn1_short = tyt_btn_combo(g, "Side 1 short", s->side_btn1_short);
+	form->side_btn1_long = tyt_btn_combo(g, "Side 1 long", s->side_btn1_long);
+	form->side_btn2_short = tyt_btn_combo(g, "Side 2 short", s->side_btn2_short);
+	form->side_btn2_long = tyt_btn_combo(g, "Side 2 long", s->side_btn2_long);
+	form->long_press_ms =
+		spin_row(g, "Long-press duration (ms)",
+			 s->long_press_ms ? s->long_press_ms : 1000, 250, 63750);
+
+	g = group_new(page, "Radio menu",
+		      "Hang time 0 = infinite; switches show/hide radio menu items");
+	form->menu_hang_s =
+		spin_row(g, "Menu hang time (s, 0=infinite)", s->menu_hang_s, 0, 30);
+	form->menu_text_message = switch_row(g, "Text message", s->menu_text_message);
+	form->menu_call_alert = switch_row(g, "Call alert", s->menu_call_alert);
+	form->menu_contact_edit = switch_row(g, "Contact edit", s->menu_contact_edit);
+	form->menu_manual_dial = switch_row(g, "Manual dial", s->menu_manual_dial);
+	form->menu_radio_check = switch_row(g, "Radio check", s->menu_radio_check);
+	form->menu_remote_monitor =
+		switch_row(g, "Remote monitor", s->menu_remote_monitor);
+	form->menu_radio_enable = switch_row(g, "Radio enable", s->menu_radio_enable);
+	form->menu_radio_disable = switch_row(g, "Radio disable", s->menu_radio_disable);
+	form->menu_scan = switch_row(g, "Scan", s->menu_scan);
+	form->menu_scan_edit = switch_row(g, "Scan list edit", s->menu_scan_edit);
+	form->menu_call_log_missed =
+		switch_row(g, "Call log missed", s->menu_call_log_missed);
+	form->menu_call_log_answered =
+		switch_row(g, "Call log answered", s->menu_call_log_answered);
+	form->menu_call_log_outgoing =
+		switch_row(g, "Call log outgoing", s->menu_call_log_outgoing);
+	form->menu_talkaround = switch_row(g, "Talkaround", s->menu_talkaround);
+	form->menu_alert_tone = switch_row(g, "Alert tone", s->menu_alert_tone);
+	form->menu_power = switch_row(g, "Power", s->menu_power);
+	form->menu_backlight = switch_row(g, "Backlight", s->menu_backlight);
+	form->menu_boot_screen = switch_row(g, "Intro screen", s->menu_boot_screen);
+	form->menu_keypad_lock = switch_row(g, "Keypad lock", s->menu_keypad_lock);
+	form->menu_led = switch_row(g, "LED indicator", s->menu_led);
+	form->menu_squelch = switch_row(g, "Squelch", s->menu_squelch);
+	form->menu_vox = switch_row(g, "VOX", s->menu_vox);
+	form->menu_password = switch_row(g, "Password", s->menu_password);
+	form->menu_display_mode = switch_row(g, "Display mode", s->menu_display_mode);
+	form->menu_radio_prog =
+		switch_row(g, "Program radio", s->menu_radio_prog);
 }
 
 static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,

@@ -32,6 +32,10 @@
 #define TYT_RXG_MEMBERS    32
 #define TYT_ADDR_SETTINGS  0x002040u
 #define TYT_SETTINGS_SIZE  0xb0u
+#define TYT_ADDR_MENU      0x0020f0u
+#define TYT_MENU_SIZE      0x10u
+#define TYT_ADDR_BUTTON    0x002100u
+#define TYT_BUTTON_SIZE    0x40u
 /* Power-on zone + within-zone channel indices for VFO A/B. */
 #define TYT_ADDR_BOOT      0x02f000u
 #define TYT_BOOT_SIZE      0x10u
