@@ -142,13 +142,14 @@ static int selected_from_dropdown(ZoneEdit *ctx, GtkDropDown *dd)
 static void rebuild_sel_dropdowns(ZoneEdit *ctx)
 {
 	GtkStringList *model_a, *model_b;
-	int nums[CPS_MAX_ZONE_CHANNELS + 1];
-	int mem_n = 0, n, cur_a = 0, cur_b = 0, sel_a = 0, sel_b = 0;
+	int *nums;
+	int n, cur_a = 0, cur_b = 0, sel_a = 0, sel_b = 0;
 	char line[64];
 
 	if (!ctx->selected_ab || !ctx->sel_a || !ctx->sel_b)
 		return;
 
+	/* Prefer the live dropdown choice; fall back to the loaded zone. */
 	cur_a = selected_from_dropdown(ctx, ctx->sel_a);
 	cur_b = selected_from_dropdown(ctx, ctx->sel_b);
 	if (cur_a == 0)
@@ -156,14 +157,20 @@ static void rebuild_sel_dropdowns(ZoneEdit *ctx)
 	if (cur_b == 0)
 		cur_b = ctx->zone.channel_b;
 
+	/*
+	 * AnyTone VFO A/B home channels are any channel index, not only zone
+	 * members. Listing only members was clearing valid A/B on every reload
+	 * and writing 0xffff back on Apply.
+	 */
+	n = 1 + ctx->nchans;
+	nums = g_new(int, (gsize)n);
 	nums[0] = 0;
-	collect_list(ctx->members, nums + 1, &mem_n);
-	n = 1 + mem_n;
+	for (int i = 0; i < ctx->nchans; i++)
+		nums[1 + i] = ctx->chans[i].number;
 
 	g_free(ctx->sel_nums);
-	ctx->sel_nums = g_new(int, (gsize)n);
+	ctx->sel_nums = nums;
 	ctx->n_sel = n;
-	memcpy(ctx->sel_nums, nums, (size_t)n * sizeof(int));
 
 	model_a = gtk_string_list_new(NULL);
 	model_b = gtk_string_list_new(NULL);

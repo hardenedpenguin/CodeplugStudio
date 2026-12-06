@@ -1095,6 +1095,9 @@ static int at_list_radio_ids(struct cps_session *s, struct cps_radio_id *out,
 		return -1;
 	}
 	for (int i = 0; i < cp.nradio_ids && (size_t)w < cap; i++) {
+		/* Skip empty/erased slots that somehow still have a bitmap bit. */
+		if (cp.radio_ids[i].number == 0 && cp.radio_ids[i].name[0] == '\0')
+			continue;
 		memset(&out[w], 0, sizeof(out[w]));
 		out[w].number = cp.radio_ids[i].index + 1;
 		snprintf(out[w].name, sizeof(out[w].name), "%s",

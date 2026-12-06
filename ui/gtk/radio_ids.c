@@ -113,14 +113,20 @@ static void on_radio_id_apply(GtkButton *btn, gpointer data)
 		cps_gtk_toast(ctx->st, "Failed to save radio ID");
 		return;
 	}
-	cps_gtk_set_dirty(ctx->st, 1);
-	cps_gtk_toast(ctx->st, "Radio ID saved");
-	cps_gtk_radio_ids_reload(ctx->st);
 	{
-		GtkListBox *list =
-			g_object_get_data(G_OBJECT(ctx->st->radio_ids_host), "radio-id-list");
-		if (list)
-			select_radio_id_number(list, r.number);
+		AppState *st = ctx->st;
+		int keep = r.number;
+
+		cps_gtk_set_dirty(st, 1);
+		cps_gtk_toast(st, "Radio ID saved");
+		/* reload frees this RadioIdEdit — do not touch ctx afterward */
+		cps_gtk_radio_ids_reload(st);
+		{
+			GtkListBox *list =
+				g_object_get_data(G_OBJECT(st->radio_ids_host), "radio-id-list");
+			if (list)
+				select_radio_id_number(list, keep);
+		}
 	}
 }
 

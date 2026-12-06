@@ -205,8 +205,8 @@ uint32_t at_addr_io_part(uint32_t addr)
 	if (addr == 0x024C1500u)
 		return CPS_IO_CHANNELS;
 
-	if (addr == 0x01000000u || addr == 0x024C1300u || addr == 0x02500100u ||
-	    addr == 0x02500300u || addr == 0x02540000u)
+	if (addr == 0x01000000u || addr == 0x02500100u || addr == 0x02500300u ||
+	    addr == 0x02540000u)
 		return CPS_IO_ZONES;
 	/* Combined Zone A+B selected-channel bank (newer memmaps). */
 	if (addr >= 0x02500100u && addr < 0x02500630u)
@@ -214,6 +214,14 @@ uint32_t at_addr_io_part(uint32_t addr)
 	/* Zone channel list banks also sit near 0x01000000 */
 	if (addr >= 0x01000000u && addr < 0x01040000u)
 		return CPS_IO_ZONES;
+
+	/*
+	 * D878UV2 packs zone / radio-ID / scan-list bitmaps in one 0x80-byte
+	 * bank at 0x024C1300 (zone @+0, radio-id @+0x20, scan @+0x40). Tag it
+	 * with every class so selective dump/restore still pulls the bank.
+	 */
+	if (addr == 0x024C1300u || (addr >= 0x024C1300u && addr < 0x024C1380u))
+		return CPS_IO_ZONES | CPS_IO_RADIO_IDS | CPS_IO_SCAN_LISTS;
 
 	if (addr >= 0x01080000u && addr < 0x01500000u)
 		return CPS_IO_SCAN_LISTS;
@@ -264,7 +272,19 @@ void at_image_drop_parts(struct at_image *img, uint32_t io_mask)
 	if (!img || !img->segs || !io_mask)
 		return;
 	for (uint32_t i = 0; i < img->nseg; i++) {
-		if ((at_addr_io_part(img->segs[i].addr) & io_mask) != 0) {
+		uint32_t part = at_addr_io_part(img->segs[i].addr);
+		int drop;
+
+		/*
+		 * Shared banks (zone+radio-id+scan bitmaps) carry multiple
+		 * classes. Only drop them when every class is being refreshed,
+		 * otherwise a radio-id-only re-read would wipe zone/scan bits.
+		 */
+		if ((part & (part - 1u)) != 0u)
+			drop = ((part & io_mask) == part);
+		else
+			drop = ((part & io_mask) != 0);
+		if (drop) {
 			free(img->segs[i].data);
 			continue;
 		}
