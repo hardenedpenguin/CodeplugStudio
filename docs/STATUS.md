@@ -110,9 +110,10 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Next (in order)
 
-1. nicFW scan-preset / group-label editors (EEPROM tables beyond general settings)
-2. AnyTone APRS path/symbol combined editor (still raw split fields)
-3. RepeaterBook provider (API token) if Hearham coverage is insufficient
+1. nicFW depth continued — scan-preset + group-label editors; remaining scalars (`tx_deviation`, `scan_*`, `gamma`, `pin`, RX/TX split); optional VFO-state / calibration rows
+2. AnyTone APRS UX — MHz editors for BCD freqs; combined path + symbol; filter bank Call-SSID labels; grouped FM/DMR/digi sections (still schema-backed)
+3. Roaming bitmap clear-on-empty when a slot is wiped (`sync_roaming_bitmap`)
+4. RepeaterBook provider (API token) if Hearham coverage is insufficient
 
 ## Radio roadmap notes
 
