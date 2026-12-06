@@ -102,6 +102,10 @@ int rd_read_blocks(struct rd_dev *dev, uint32_t addr, uint8_t *data, int nbytes)
 		cmd[3] = 32;
 		if (rd_hid_send_recv(dev->hid, cmd, 4, reply, sizeof(reply)) != 0)
 			return -1;
+		/* Reject a stale/mismatched block reply. */
+		if (reply[0] != 'R' || reply[1] != cmd[1] || reply[2] != cmd[2] ||
+		    reply[3] != 32)
+			return -1;
 		memcpy(data + n, reply + 4, 32);
 	}
 	return 0;

@@ -127,7 +127,14 @@ static int rd_connect(struct cps_session *s, const char *device)
 		priv->dev.hid = NULL;
 		return -1;
 	}
-	/* Keep loaded image model; device identity lives in priv->dev. */
+	/*
+	 * Keep a loaded backup's model. If there is no image yet (offline
+	 * open then connect), seed from the live radio so the first
+	 * channel edit matches write_all's model guard.
+	 */
+	if (!priv->image.have)
+		rd_model_set_name(&priv->image,
+				  rd_model_from_id(priv->dev.model_id));
 	return 0;
 }
 

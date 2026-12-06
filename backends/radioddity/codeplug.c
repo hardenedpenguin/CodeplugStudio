@@ -168,6 +168,13 @@ int rd_cp_put_channel(struct rd_image *img, const struct cps_channel *in)
 	raw = channel_raw(bp, idx);
 	had = channel_enabled(bp, idx);
 
+	/* UI currently does not delete via empty; honor it if a caller does. */
+	if (in->empty) {
+		if (had)
+			channel_enable(bp, idx, 0);
+		return 0;
+	}
+
 	if (had) {
 		ch_from_raw(raw, in->number, &existing);
 		if (ch_fields_equal(&existing, in))
@@ -179,10 +186,34 @@ int rd_cp_put_channel(struct rd_image *img, const struct cps_channel *in)
 		save_rx_tone = rd_u16_le(raw + CH_OFF_RX_TONE);
 		save_tx_tone = rd_u16_le(raw + CH_OFF_TX_TONE);
 	} else {
+		/* Radioddity ChannelElement::clear() defaults. */
 		memset(raw, 0xff, RD_CHANNEL_SIZE);
-		/* Sensible defaults for a newly programmed channel. */
+		rd_write_ascii(raw + CH_OFF_NAME, 16, "");
+		rd_bcd8_le_set(raw + CH_OFF_RX, 0);
+		rd_bcd8_le_set(raw + CH_OFF_TX, 0);
+		raw[CH_OFF_MODE] = 0;
+		raw[0x19] = 0;
+		raw[0x1a] = 0;
 		raw[0x1b] = 0; /* TOT off */
+		raw[0x1c] = 0;
 		raw[0x1d] = 0; /* admit always */
+		raw[0x1e] = 0x50;
+		raw[CH_OFF_SCAN] = 0;
+		rd_put_u16_le(raw + CH_OFF_RX_TONE, 0xffff);
+		rd_put_u16_le(raw + CH_OFF_TX_TONE, 0xffff);
+		raw[0x24] = 0;
+		raw[0x25] = 0;
+		raw[0x26] = 0;
+		raw[0x27] = 0;
+		raw[0x28] = 0x16;
+		raw[0x29] = 0;
+		raw[CH_OFF_TX_CC] = 0;
+		raw[CH_OFF_RX_GROUP] = 0;
+		raw[CH_OFF_RX_CC] = 0;
+		raw[0x2d] = 0;
+		rd_put_u16_le(raw + CH_OFF_CONTACT, 0);
+		raw[0x30] = raw[0x31] = raw[0x32] = raw[0x33] = 0;
+		raw[0x34] = raw[0x35] = raw[0x36] = 0;
 		memset(&existing, 0, sizeof(existing));
 	}
 

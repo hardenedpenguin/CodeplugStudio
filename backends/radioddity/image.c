@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Channel bank layout (must match codeplug.h). */
 #define RD_CH_BANK_SIZE 0x1c10u
@@ -132,10 +133,17 @@ int rd_image_save(const struct rd_image *img, const char *path)
 {
 	FILE *f;
 	char model[32];
+	char tmp_path[4096];
+	int n;
 
 	if (!img || !img->have || !path)
 		return -1;
-	f = fopen(path, "wb");
+	n = snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+	if (n < 0 || (size_t)n >= sizeof(tmp_path))
+		return -1;
+
+	/* Write via temp file so a failed export cannot truncate the original. */
+	f = fopen(tmp_path, "wb");
 	if (!f)
 		return -1;
 	if (fwrite(RD_IMAGE_MAGIC, 1, 4, f) != 4)
@@ -155,11 +163,20 @@ int rd_image_save(const struct rd_image *img, const char *path)
 		goto fail;
 	if (fwrite(img->seg1, 1, RD_SEG1_SIZE, f) != RD_SEG1_SIZE)
 		goto fail;
-	if (fclose(f) != 0)
+	if (fclose(f) != 0) {
+		f = NULL;
+		goto fail;
+	}
+	f = NULL;
+	if (rename(tmp_path, path) != 0) {
+		unlink(tmp_path);
 		return -1;
+	}
 	return 0;
 fail:
-	fclose(f);
+	if (f)
+		fclose(f);
+	unlink(tmp_path);
 	return -1;
 }
 

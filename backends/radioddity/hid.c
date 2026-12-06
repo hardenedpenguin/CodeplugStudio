@@ -17,6 +17,7 @@ struct rd_hid {
 	struct libusb_transfer *transfer;
 	unsigned char receive_buf[42];
 	volatile int nbytes_received;
+	volatile int transfer_done; /* 1 when callback has fired */
 };
 
 int rd_hid_probe(void)
@@ -144,18 +145,19 @@ static void read_callback(struct libusb_transfer *t)
 		self->nbytes_received = LIBUSB_ERROR_IO;
 		break;
 	}
+	self->transfer_done = 1;
 }
 
 /* Wait until the active interrupt transfer completes or is cancelled. */
 static void wait_transfer_done(struct rd_hid *h)
 {
-	while (h->nbytes_received == 0)
+	while (!h->transfer_done)
 		(void)libusb_handle_events(h->ctx);
 }
 
 static void cancel_pending_receive(struct rd_hid *h)
 {
-	if (!h->transfer)
+	if (!h->transfer || h->transfer_done)
 		return;
 	(void)libusb_cancel_transfer(h->transfer);
 	wait_transfer_done(h);
@@ -184,6 +186,7 @@ static int write_read(struct rd_hid *h, const unsigned char *data, unsigned leng
 
 again:
 	h->nbytes_received = 0;
+	h->transfer_done = 0;
 	submitted = libusb_submit_transfer(h->transfer);
 	if (submitted < 0)
 		return submitted;
@@ -199,7 +202,7 @@ again:
 		return -1;
 	}
 
-	while (h->nbytes_received == 0) {
+	while (!h->transfer_done) {
 		result = libusb_handle_events(h->ctx);
 		if (result < 0 && result != LIBUSB_ERROR_BUSY &&
 		    result != LIBUSB_ERROR_TIMEOUT &&
@@ -211,6 +214,21 @@ again:
 	}
 
 	if (h->nbytes_received == LIBUSB_ERROR_TIMEOUT && nretry < MAX_RETRY) {
+		/*
+		 * Drain a late reply that may still be in flight before the
+		 * next submit so it cannot be attributed to the wrong block.
+		 */
+		h->nbytes_received = 0;
+		h->transfer_done = 0;
+		if (libusb_submit_transfer(h->transfer) == 0) {
+			/* Short drain window; ignore whatever arrives. */
+			for (int i = 0; i < 5 && !h->transfer_done; i++)
+				(void)libusb_handle_events_timeout_completed(
+					h->ctx, &(struct timeval){ 0, 50000 },
+					NULL);
+			if (!h->transfer_done)
+				cancel_pending_receive(h);
+		}
 		nretry++;
 		goto again;
 	}
