@@ -77,3 +77,6 @@ static inline void ogd_bit_set(uint8_t *p, unsigned byte, unsigned bit, int on)
 }
 
 #endif /* OPENGD77_UTIL_H */
+
+uint32_t ogd_bcd8_be_get(const uint8_t *p);
+void ogd_bcd8_be_set(uint8_t *p, uint32_t val);

@@ -13,7 +13,7 @@ reference).
 | `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings, band plans |
 | `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
-| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels |
+| `opengd77` | OpenGD77 / OpenUV380 | USB serial `1fc9:0094` | `.ogdcp` | Channels, contacts, zones, scan, RX groups |
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels |
@@ -42,7 +42,14 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   (qdmr layouts; GD-77 ↔ RD-5R swap contacts vs scan-list addresses).
 - Prefer edit-existing dumps — RD-5R cannot be built from a blank image reliably.
 
-### OpenGD77 / DM-32 / GD-73 / DR-1801
+### OpenGD77 / OpenUV380
+
+- Contacts/zones/scan/RX groups use qdmr OpenGD77Base layouts; FLASH addresses
+  remap for UV380 (`0xa7620` / `0xad620` vs GD77 `0x87620` / `0x8d620`).
+- Zones hold up to 80 channels (68 zones). Scan-list bank is present in the
+  dump even though some OpenGD77 firmwares prefer zone scan.
+
+### DM-32 / GD-73 / DR-1801
 
 - Channel list/get/put only so far; zones, contacts, scan, and RX groups are
   backlog ([STATUS](STATUS.md#next-in-order)).
