@@ -76,6 +76,11 @@ typedef struct {
 	GtkDropDown *m17_mode;
 	GtkDropDown *m17_encr;
 	GtkDropDown *m17_gps;
+	GtkEntry *descr;
+	GtkDropDown *has_geo;
+	GtkEntry *lat;
+	GtkEntry *lon;
+	GtkEntry *alt_m;
 	GtkWidget *apply;
 	GtkWidget *dmr_box; /* digital rows: AnyTone / TYT / OpenRTX */
 	int *contact_nums;
@@ -473,6 +478,27 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 			ch.m17_encr = (uint8_t)gtk_drop_down_get_selected(ctx->m17_encr);
 		if (ctx->m17_gps)
 			ch.m17_gps = gtk_drop_down_get_selected(ctx->m17_gps) ? 1 : 0;
+		if (ctx->descr) {
+			const char *d = gtk_editable_get_text(GTK_EDITABLE(ctx->descr));
+			snprintf(ch.descr, sizeof(ch.descr), "%s", d ? d : "");
+		}
+		if (ctx->has_geo) {
+			double lat = 0, lon = 0;
+			int alt = 0;
+			ch.has_geo = gtk_drop_down_get_selected(ctx->has_geo) ? 1 : 0;
+			if (ctx->lat)
+				sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->lat)), "%lf",
+				       &lat);
+			if (ctx->lon)
+				sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->lon)), "%lf",
+				       &lon);
+			if (ctx->alt_m)
+				sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->alt_m)), "%d",
+				       &alt);
+			ch.lat = lat;
+			ch.lon = lon;
+			ch.alt_m = (int16_t)CLAMP(alt, -500, 65000);
+		}
 	}
 
 	if (b->put_channel(st->session, &ch) != 0) {
@@ -573,6 +599,20 @@ static EditCtx *build_channel_editor(AppState *st)
 	ctx->bw = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 		(const char *[]){ "Wide", "Narrow", NULL }));
 	ADD_ROW("Bandwidth", GTK_WIDGET(ctx->bw));
+	if (ctx->is_openrtx) {
+		ctx->descr = GTK_ENTRY(gtk_entry_new());
+		gtk_entry_set_max_length(ctx->descr, 32);
+		ADD_ROW("Description", GTK_WIDGET(ctx->descr));
+		ctx->has_geo = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "No", "Yes", NULL }));
+		ADD_ROW("Store location", GTK_WIDGET(ctx->has_geo));
+		ctx->lat = GTK_ENTRY(gtk_entry_new());
+		ADD_ROW("Latitude", GTK_WIDGET(ctx->lat));
+		ctx->lon = GTK_ENTRY(gtk_entry_new());
+		ADD_ROW("Longitude", GTK_WIDGET(ctx->lon));
+		ctx->alt_m = GTK_ENTRY(gtk_entry_new());
+		ADD_ROW("Altitude m MSL", GTK_WIDGET(ctx->alt_m));
+	}
 #undef ADD_ROW
 
 	ctx->dmr_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -649,6 +689,23 @@ static void channel_detail_load(EditCtx *ctx, const struct cps_channel *ch)
 			if (m < 1 || m > 3)
 				m = 1;
 			gtk_drop_down_set_selected(ctx->mod, (guint)(m - 1));
+		}
+		if (ctx->descr)
+			gtk_editable_set_text(GTK_EDITABLE(ctx->descr),
+					      ch->descr[0] ? ch->descr : "");
+		if (ctx->has_geo)
+			gtk_drop_down_set_selected(ctx->has_geo, ch->has_geo ? 1 : 0);
+		if (ctx->lat) {
+			snprintf(buf, sizeof(buf), "%.5f", ch->lat);
+			gtk_editable_set_text(GTK_EDITABLE(ctx->lat), buf);
+		}
+		if (ctx->lon) {
+			snprintf(buf, sizeof(buf), "%.5f", ch->lon);
+			gtk_editable_set_text(GTK_EDITABLE(ctx->lon), buf);
+		}
+		if (ctx->alt_m) {
+			snprintf(buf, sizeof(buf), "%d", (int)ch->alt_m);
+			gtk_editable_set_text(GTK_EDITABLE(ctx->alt_m), buf);
 		}
 	} else {
 		snprintf(buf, sizeof(buf), "%u", ch->tx_power);

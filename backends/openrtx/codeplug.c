@@ -2,8 +2,10 @@
 #include "image.h"
 #include "util.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* ANSI/TIA CTCSS tones in 0.1 Hz — index matches OpenRTX CTCSSfreq. */
 static const uint16_t ctcss_tenths[] = {
@@ -179,6 +181,29 @@ static void decode_channel(const uint8_t *raw, int number, struct cps_channel *o
 	out->scan_list = raw[14];
 	out->rx_group = raw[15];
 	orx_read_str(raw + 16, ORX_STR_SIZE, out->name, sizeof(out->name));
+	orx_read_str(raw + 16 + ORX_STR_SIZE, ORX_STR_SIZE, out->descr,
+		     sizeof(out->descr));
+	{
+		const uint8_t *geo = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE;
+		int zero = 1;
+		for (int i = 0; i < 9; i++) {
+			if (geo[i]) {
+				zero = 0;
+				break;
+			}
+		}
+		if (!zero) {
+			int8_t lat_i = (int8_t)geo[0];
+			uint16_t lat_d = orx_u16_le(geo + 1);
+			int16_t lon_i = (int16_t)orx_u16_le(geo + 3);
+			uint16_t lon_d = orx_u16_le(geo + 5);
+			uint16_t alt = orx_u16_le(geo + 7);
+			out->has_geo = 1;
+			out->lat = (double)lat_i + (double)lat_d / 10000.0;
+			out->lon = (double)lon_i + (double)lon_d / 10000.0;
+			out->alt_m = (int16_t)alt - 500;
+		}
+	}
 	out->rx_only = (traits >> 2) & 1;
 	out->bandwidth = traits & 0x3;
 	/* Map mW → coarse 0/1/2 power levels for the shared UI. */
@@ -240,7 +265,46 @@ static void encode_channel_common(uint8_t *raw, const struct cps_channel *in)
 	raw[14] = in->scan_list > 0 ? (uint8_t)in->scan_list : 0;
 	raw[15] = in->rx_group > 0 ? (uint8_t)in->rx_group : 0;
 	orx_write_str(raw + 16, ORX_STR_SIZE, in->name);
-	/* descr left blank; geo left zero */
+	orx_write_str(raw + 16 + ORX_STR_SIZE, ORX_STR_SIZE, in->descr);
+	if (in->has_geo) {
+		uint8_t *geo = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE;
+		double lat = in->lat;
+		double lon = in->lon;
+		int lat_i, lon_i;
+		long lat_d, lon_d;
+		int alt;
+
+		lat_i = (int)floor(lat);
+		lon_i = (int)floor(lon);
+		lat_d = lround((lat - (double)lat_i) * 10000.0);
+		lon_d = lround((lon - (double)lon_i) * 10000.0);
+		if (lat_d >= 10000) {
+			lat_i++;
+			lat_d = 0;
+		}
+		if (lon_d >= 10000) {
+			lon_i++;
+			lon_d = 0;
+		}
+		if (lat_i < -128)
+			lat_i = -128;
+		if (lat_i > 127)
+			lat_i = 127;
+		if (lon_i < -32768)
+			lon_i = -32768;
+		if (lon_i > 32767)
+			lon_i = 32767;
+		alt = (int)in->alt_m + 500;
+		if (alt < 0)
+			alt = 0;
+		if (alt > 65535)
+			alt = 65535;
+		geo[0] = (uint8_t)(int8_t)lat_i;
+		orx_put_u16_le(geo + 1, (uint16_t)lat_d);
+		orx_put_u16_le(geo + 3, (uint16_t)(int16_t)lon_i);
+		orx_put_u16_le(geo + 5, (uint16_t)lon_d);
+		orx_put_u16_le(geo + 7, (uint16_t)alt);
+	}
 	{
 		uint8_t *info = raw + 16 + ORX_STR_SIZE + ORX_STR_SIZE + 9;
 		if (raw[0] == ORX_MODE_FM) {
@@ -583,5 +647,28 @@ int orx_put_zone(struct orx_image *img, const struct cps_zone *in)
 		free(out);
 		return -1;
 	}
+	return 0;
+}
+
+int orx_get_settings(const struct orx_image *img, struct cps_settings *out)
+{
+	if (!orx_image_valid(img) || !out)
+		return -1;
+	memset(out, 0, sizeof(*out));
+	/* Reuse intro lines for OBCF header author / description. */
+	orx_read_str(img->data + 10, ORX_STR_SIZE, out->intro_line1,
+		     sizeof(out->intro_line1));
+	orx_read_str(img->data + 42, ORX_STR_SIZE, out->intro_line2,
+		     sizeof(out->intro_line2));
+	return 0;
+}
+
+int orx_put_settings(struct orx_image *img, const struct cps_settings *in)
+{
+	if (!orx_image_valid(img) || !in || !img->data)
+		return -1;
+	orx_write_str(img->data + 10, ORX_STR_SIZE, in->intro_line1);
+	orx_write_str(img->data + 42, ORX_STR_SIZE, in->intro_line2);
+	orx_put_u64_le(img->data + 74, (uint64_t)time(NULL));
 	return 0;
 }

@@ -17,7 +17,7 @@ reference).
 | `dm32uv` | Baofeng DM-32UV | Prolific serial `067b:23a3` | `.d32cp` | Channels, contacts, zones, scan, RX groups |
 | `gd73` | Radioddity GD-73 | C7000 USB bulk `1206:0227` | `.g73cp` | Channels, contacts, zones, scan, RX groups |
 | `dr1801uv` | Baofeng / BTECH DR-1801UV | Auctus A6 serial on `067b:23a3` | `.d18cp` | Channels, contacts, zones, scan, RX groups |
-| `openrtx` | OpenRTX firmware (rtxlink) | USB CDC serial `0483:5740` @ 115200 | `.rtxc` / `.orxcp` | Channels (incl. DMR + scan/RX indices), contacts, zones (OBCF); CAT identify; multi-mem dump/flash; FS `.rtxc` |
+| `openrtx` | OpenRTX firmware (rtxlink) | USB CDC serial `0483:5740` @ 115200 | `.rtxc` / `.orxcp` | Channels (DMR/M17 + descr/geo + scan/RX indices), contacts, zones, header settings; CAT identify; multi-mem dump/flash; FS `.rtxc` |
 
 udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 

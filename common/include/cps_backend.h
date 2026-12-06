@@ -79,6 +79,12 @@ struct cps_channel {
 	uint8_t m17_mode; /* 1 voice, 2 data, 3 voice+data */
 	uint8_t m17_encr; /* 0 plain, 1 scrambler, 2 AES */
 	uint8_t m17_gps; /* 0 off, 1 embed GPS */
+	/* OpenRTX OBCF extras (ignored by other backends) */
+	char descr[32];
+	uint8_t has_geo; /* 1 when lat/lon/alt below are valid */
+	double lat;
+	double lon;
+	int16_t alt_m; /* meters MSL */
 };
 
 /* Subset of radio settings shared by capability pages.

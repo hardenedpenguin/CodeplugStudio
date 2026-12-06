@@ -447,11 +447,27 @@ static int be_put_zone(struct cps_session *s, const struct cps_zone *in)
 	return orx_put_zone(&priv->cps, in);
 }
 
+static int be_get_settings(struct cps_session *s, struct cps_settings *out)
+{
+	struct orx_priv *priv = priv_of(s);
+	if (!priv)
+		return -1;
+	return orx_get_settings(&priv->cps, out);
+}
+
+static int be_put_settings(struct cps_session *s, const struct cps_settings *in)
+{
+	struct orx_priv *priv = priv_of(s);
+	if (!priv)
+		return -1;
+	return orx_put_settings(&priv->cps, in);
+}
+
 const struct cps_backend cps_backend_openrtx = {
 	.id = "openrtx",
 	.display_name = "OpenRTX (rtxlink / .rtxc)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR | CPS_CAP_CONTACTS |
-			CPS_CAP_ZONES,
+			CPS_CAP_ZONES | CPS_CAP_SETTINGS,
 	.probe = be_probe,
 	.open = be_open,
 	.close = be_close,
@@ -470,4 +486,6 @@ const struct cps_backend cps_backend_openrtx = {
 	.list_zones = be_list_zones,
 	.get_zone = be_get_zone,
 	.put_zone = be_put_zone,
+	.get_settings = be_get_settings,
+	.put_settings = be_put_settings,
 };

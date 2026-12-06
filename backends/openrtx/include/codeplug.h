@@ -29,5 +29,7 @@ int orx_put_contact(struct orx_image *img, const struct cps_contact *in);
 int orx_list_zones(const struct orx_image *img, struct cps_zone *out, size_t cap);
 int orx_get_zone(const struct orx_image *img, int number, struct cps_zone *out);
 int orx_put_zone(struct orx_image *img, const struct cps_zone *in);
+int orx_get_settings(const struct orx_image *img, struct cps_settings *out);
+int orx_put_settings(struct orx_image *img, const struct cps_settings *in);
 
 #endif

@@ -839,7 +839,12 @@ void cps_gtk_settings_reload(AppState *st)
 		build_tyt_page(form, ADW_PREFERENCES_PAGE(page), &s);
 	else if (cps_gtk_is_nicfw(st))
 		build_nicfw_page(form, ADW_PREFERENCES_PAGE(page), &s);
-	else {
+	else if (cps_gtk_is_openrtx(st)) {
+		g = group_new(ADW_PREFERENCES_PAGE(page), "Codeplug header",
+			      "OBCF author and description stored in the .rtxc header");
+		form->intro_line1 = entry_row(g, "Author", s.intro_line1, 32);
+		form->intro_line2 = entry_row(g, "Description", s.intro_line2, 32);
+	} else {
 		g = group_new(ADW_PREFERENCES_PAGE(page), "Settings",
 			      "This backend exposes a generic settings subset");
 		form->mic_gain = spin_row(g, "Mic gain", s.mic_gain, 0, 9);
