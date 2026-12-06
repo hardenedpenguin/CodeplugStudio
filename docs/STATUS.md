@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Debian Trixie release builds (fix libc6 Depends for APT) |
+| Last milestone | RadioFoundry cps-fast (debug-link CODEPLUG) |
 
 ## Done
 
@@ -88,11 +88,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **OpenRTX M17 fields** — channel CAN/mode/encr/GPS; contact DMR↔M17 mode with base-40 callsign encode/decode
 - [x] **OpenRTX header + channel geo** — Settings edits OBCF author/description; channels edit descr + lat/lon/alt
 - [x] **RadioFoundry backend** — open-firmware CPS on `1fc9:0094` (USB product split from OpenGD77); `.rfcp`; channels/contacts/zones/scan/RX groups/radio ID; save-reboot on write
+- [x] **RadioFoundry cps-fast** — debug-link CODEPLUG (`0x1C`): 4 KB LZ4 blocks, CRC-32 delta read/write, staged commit when available; openfw CPS fallback
 
 ## Next (in order)
 
 1. [ ] OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
-2. [ ] RadioFoundry cps-fast (debug-link CODEPLUG) for faster dumps
 
 ## Radio roadmap notes
 
@@ -101,7 +101,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - AnyTone supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
 - TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
 - Radioddity uses USB **HID** (`15a2:0073`); stock CPS cable, no DFU. OpenGD77 / RadioFoundry share serial `1fc9:0094`; probe splits on USB product string.
-- RadioFoundry uses the open-firmware CPS image (qdmr UV380); cps-fast is not wired yet.
+- RadioFoundry uses the open-firmware CPS image (qdmr UV380); Read/Write prefer cps-fast when the radio supports it.
 - DM-32UV uses Prolific serial `067b:23a3` with obfuscated phys→virt block map (probe `+0xFFF` ID byte).
 - GD-73 uses C7000 USB bulk `1206:0227`, fixed 0x35-byte blocks, contiguous 0x22014 image.
 - DR-1801UV uses Auctus A6 framed serial on the same Prolific `067b:23a3` cable as DM-32UV; autodetection relies on identify (`BF1801` vs DM-32 `PSEARCH`).

@@ -17,7 +17,7 @@ contacts, zones, settings, …).
 | **tyt** | TYT MD-UV380/390, MD-380/390, MD-2017 / Retevis | `.tytcp` / `.rdt` |
 | **radioddity** | Radioddity GD-77, Baofeng RD-5R(+) | `.rdcp` |
 | **opengd77** | OpenGD77 / OpenUV380 | `.ogdcp` |
-| **radiofoundry** | RadioFoundry firmware (open-firmware CPS) | `.rfcp` |
+| **radiofoundry** | RadioFoundry firmware (openfw CPS + cps-fast) | `.rfcp` |
 | **dm32uv** | Baofeng DM-32UV | `.d32cp` |
 | **gd73** | Radioddity GD-73 | `.g73cp` |
 | **dr1801uv** | Baofeng / BTECH DR-1801UV | `.d18cp` |

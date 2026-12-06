@@ -3,6 +3,7 @@
 #include "cps_backend.h"
 #include "cps_serial.h"
 #include "codeplug.h"
+#include "cps_fast.h"
 #include "image.h"
 #include "protocol.h"
 
@@ -275,6 +276,7 @@ static int write_segments(struct ogd_dev *dev, const struct ogd_image *img,
 static int rf_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct rf_priv *priv = rf_priv(s);
+	int fast;
 
 	if (!priv || priv->dev.fd < 0)
 		return -1;
@@ -285,6 +287,19 @@ static int rf_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 			priv->dev.info.radio_type);
 		return -1;
 	}
+	ogd_model_set_from_type(&priv->image, priv->dev.info.radio_type);
+	snprintf(priv->image.model_name, sizeof(priv->image.model_name),
+		 "RadioFoundry %s",
+		 ogd_radio_type_name(priv->dev.info.radio_type));
+
+	/* Prefer cps-fast (debug-link CODEPLUG); fall back to open-firmware CPS. */
+	if (rf_cps_fast_probe(priv->dev.fd) == 0) {
+		fast = rf_cps_fast_read(priv->dev.fd, &priv->image, cb, ud);
+		if (fast == 0)
+			return 0;
+		fprintf(stderr,
+			"radiofoundry: cps-fast read failed; trying open-firmware CPS\n");
+	}
 	return dump_segments(&priv->dev, &priv->image, cb, ud);
 }
 
@@ -292,6 +307,7 @@ static int rf_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct rf_priv *priv = rf_priv(s);
 	enum ogd_layout radio_layout;
+	int fast;
 
 	if (!priv || priv->dev.fd < 0 || !priv->image.have)
 		return -1;
@@ -307,6 +323,14 @@ static int rf_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 		fprintf(stderr,
 			"radiofoundry: refusing write — image layout does not match radio\n");
 		return -1;
+	}
+
+	if (rf_cps_fast_probe(priv->dev.fd) == 0) {
+		fast = rf_cps_fast_write(priv->dev.fd, &priv->image, cb, ud);
+		if (fast == 0)
+			return 0; /* cps-fast reloads the image; no save-reboot */
+		fprintf(stderr,
+			"radiofoundry: cps-fast write failed; trying open-firmware CPS\n");
 	}
 	return write_segments(&priv->dev, &priv->image, cb, ud);
 }

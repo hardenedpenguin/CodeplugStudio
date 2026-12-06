@@ -64,8 +64,13 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - Probe matches `1fc9:0094` only when the USB product or manufacturer
   contains `RadioFoundry`. Dump extension `.rfcp` (same on-disk layout as
   `.ogdcp`; either extension imports).
-- After Write, sends openfw save-and-reboot (`C` 6 0). Radio must be in
-  normal RadioFoundry mode (not DFU / update mode).
+- **cps-fast** (debug-link `CODEPLUG` / `0x1C`): when the radio build has
+  `CONFIG_CPS_FAST`, Read/Write use 4 KB LZ4 blocks with CRC-32 delta
+  transfer and staged commit. If INFO is unavailable, falls back to the
+  open-firmware CPS path.
+- Openfw Write ends with save-and-reboot (`C` 6 0). cps-fast reloads the
+  codeplug without reboot. Radio must be in normal RadioFoundry mode (not
+  DFU / update mode).
 
 ### GD-73
 

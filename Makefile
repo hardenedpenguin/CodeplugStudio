@@ -39,7 +39,10 @@ OPENGD77_SRCS = backends/opengd77/backend.c \
 	backends/opengd77/image.c \
 	backends/opengd77/codeplug.c \
 	backends/opengd77/util.c
-RADIOFOUNDRY_SRCS = backends/radiofoundry/backend.c
+RADIOFOUNDRY_SRCS = backends/radiofoundry/backend.c \
+	backends/radiofoundry/debuglink.c \
+	backends/radiofoundry/lz4_block.c \
+	backends/radiofoundry/cps_fast.c
 DM32UV_SRCS = backends/dm32uv/backend.c \
 	backends/dm32uv/protocol.c \
 	backends/dm32uv/image.c \
@@ -100,7 +103,7 @@ backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
 backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
 backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
 backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
-backends/radiofoundry/%.o: CPPFLAGS += -Ibackends/opengd77/include
+backends/radiofoundry/%.o: CPPFLAGS += -Ibackends/opengd77/include -Ibackends/radiofoundry/include
 backends/dm32uv/%.o: CPPFLAGS += -Ibackends/dm32uv/include
 backends/gd73/%.o: CPPFLAGS += -Ibackends/gd73/include
 backends/dr1801uv/%.o: CPPFLAGS += -Ibackends/dr1801uv/include
