@@ -33,6 +33,22 @@ typedef struct {
 	GtkListBox *zone_available;
 	GtkListBox *zone_members;
 	int zone_max_members;
+	/* GPS roaming zone geofence editor */
+	int is_gps_roaming_zone;
+	GtkDropDown *gps_enable;
+	GtkDropDown *gps_roam_zone;
+	int *gps_zone_indices; /* parallel to gps_roam_zone choices */
+	int gps_zone_n;
+	GtkEntry *gps_lat_deg;
+	GtkEntry *gps_lat_min;
+	GtkEntry *gps_lat_centi;
+	GtkDropDown *gps_lat_hemi;
+	GtkEntry *gps_lon_deg;
+	GtkEntry *gps_lon_min;
+	GtkEntry *gps_lon_centi;
+	GtkDropDown *gps_lon_hemi;
+	GtkEntry *gps_radius;
+	GtkLabel *gps_summary;
 } OptionalPage;
 
 static void free_field_editors(OptionalPage *page)
@@ -47,6 +63,22 @@ static void free_field_editors(OptionalPage *page)
 	page->zone_available = NULL;
 	page->zone_members = NULL;
 	page->zone_max_members = 0;
+	page->is_gps_roaming_zone = 0;
+	page->gps_enable = NULL;
+	page->gps_roam_zone = NULL;
+	g_free(page->gps_zone_indices);
+	page->gps_zone_indices = NULL;
+	page->gps_zone_n = 0;
+	page->gps_lat_deg = NULL;
+	page->gps_lat_min = NULL;
+	page->gps_lat_centi = NULL;
+	page->gps_lat_hemi = NULL;
+	page->gps_lon_deg = NULL;
+	page->gps_lon_min = NULL;
+	page->gps_lon_centi = NULL;
+	page->gps_lon_hemi = NULL;
+	page->gps_radius = NULL;
+	page->gps_summary = NULL;
 }
 
 static void clear_fields_host(OptionalPage *page)
@@ -273,13 +305,108 @@ static void sync_roaming_bitmap(OptionalPage *page, const char *section_name, in
 		cJSON_SetNumberValue(bit, 1);
 }
 
+static int json_int_field(cJSON *obj, const char *key, int fallback)
+{
+	cJSON *v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : NULL;
+	if (v && (cJSON_IsNumber(v) || cJSON_IsBool(v)))
+		return (int)v->valuedouble;
+	return fallback;
+}
+
+static const char *json_str_field(cJSON *obj, const char *key, const char *fallback)
+{
+	cJSON *v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : NULL;
+	if (v && cJSON_IsString(v) && v->valuestring)
+		return v->valuestring;
+	return fallback;
+}
+
+static void set_json_number(cJSON *obj, const char *key, double value)
+{
+	cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+	if (v && cJSON_IsNumber(v))
+		cJSON_SetNumberValue(v, value);
+	else if (v && cJSON_IsBool(v))
+		cJSON_SetBoolValue(v, value != 0.0);
+	else if (!v)
+		cJSON_AddNumberToObject(obj, key, value);
+}
+
+static void set_json_string(cJSON *obj, const char *key, const char *value)
+{
+	cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
+	if (v && cJSON_IsString(v))
+		cJSON_SetValuestring(v, value ? value : "");
+	else if (!v)
+		cJSON_AddStringToObject(obj, key, value ? value : "");
+}
+
+static double dms_to_decimal(int deg, int min, int centi, int south_or_west)
+{
+	double v = (double)deg + ((double)min + (double)centi / 100.0) / 60.0;
+	return south_or_west ? -v : v;
+}
+
+static void format_gps_zone_summary(cJSON *item, char *buf, size_t buf_sz)
+{
+	int en;
+	int zidx;
+	int lat_s, lon_w;
+	double lat, lon;
+	int radius;
+	const char *hemi_lat, *hemi_lon;
+
+	if (!item) {
+		snprintf(buf, buf_sz, "(empty)");
+		return;
+	}
+	hemi_lat = json_str_field(item, "Latitude hemisphere", "North");
+	hemi_lon = json_str_field(item, "Longitude hemisphere", "East");
+	lat_s = (g_ascii_strcasecmp(hemi_lat, "South") == 0);
+	lon_w = (g_ascii_strcasecmp(hemi_lon, "West") == 0);
+	lat = dms_to_decimal(json_int_field(item, "Latitude degree", 0),
+			     json_int_field(item, "Latitude minutes", 0),
+			     json_int_field(item, "Latitude centi-minute", 0), lat_s);
+	lon = dms_to_decimal(json_int_field(item, "Longitude degrees", 0),
+			     json_int_field(item, "Longitude minutes", 0),
+			     json_int_field(item, "Longitude centi-minutes", 0), lon_w);
+	radius = json_int_field(item, "Radius", 0);
+	zidx = json_int_field(item, "Roaming zone index", ROAM_UNUSED);
+	{
+		const char *en_s = json_str_field(item, "Zone enable", NULL);
+		if (en_s)
+			en = (g_ascii_strcasecmp(en_s, "On") == 0);
+		else
+			en = json_int_field(item, "Zone enable", 0);
+	}
+	if (!en && zidx == ROAM_UNUSED && lat == 0.0 && lon == 0.0 && radius == 0) {
+		snprintf(buf, buf_sz, "(empty)");
+		return;
+	}
+	if (zidx == ROAM_UNUSED)
+		snprintf(buf, buf_sz, "%s %.3f,%.3f r=%d", en ? "On" : "Off", lat, lon,
+			 radius);
+	else
+		snprintf(buf, buf_sz, "%s %.3f,%.3f r=%d z#%03d", en ? "On" : "Off", lat,
+			 lon, radius, zidx + 1);
+}
+
 static const char *bank_item_label(cJSON *item, int index, char *buf, size_t buf_sz)
 {
 	cJSON *name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
-	const char *n = (name && cJSON_IsString(name) && name->valuestring &&
-			 name->valuestring[0])
-				? name->valuestring
-				: "(empty)";
+	const char *n;
+
+	if (item && cJSON_GetObjectItemCaseSensitive(item, "Latitude degree") &&
+	    cJSON_GetObjectItemCaseSensitive(item, "Roaming zone index")) {
+		char sum[64];
+		format_gps_zone_summary(item, sum, sizeof(sum));
+		snprintf(buf, buf_sz, "#%03d  %s", index + 1, sum);
+		return buf;
+	}
+
+	n = (name && cJSON_IsString(name) && name->valuestring && name->valuestring[0])
+		    ? name->valuestring
+		    : "(empty)";
 	snprintf(buf, buf_sz, "#%03d  %s", index + 1, n);
 	return buf;
 }
@@ -586,6 +713,305 @@ static void apply_roaming_zone_to_object(OptionalPage *page, cJSON *zone)
 	}
 }
 
+static GtkEntry *attach_num_entry(GtkGrid *grid, int row, int col, int value, int max_len)
+{
+	GtkWidget *entry;
+	char buf[16];
+
+	entry = gtk_entry_new();
+	gtk_entry_set_input_purpose(GTK_ENTRY(entry), GTK_INPUT_PURPOSE_DIGITS);
+	gtk_entry_set_max_length(GTK_ENTRY(entry), max_len);
+	snprintf(buf, sizeof(buf), "%d", value);
+	gtk_editable_set_text(GTK_EDITABLE(entry), buf);
+	gtk_widget_set_hexpand(entry, TRUE);
+	gtk_grid_attach(grid, entry, col, row, 1, 1);
+	return GTK_ENTRY(entry);
+}
+
+static int entry_int(GtkEntry *entry, int fallback)
+{
+	const char *text;
+	int v;
+
+	if (!entry)
+		return fallback;
+	text = gtk_editable_get_text(GTK_EDITABLE(entry));
+	if (!text || sscanf(text, "%d", &v) != 1)
+		return fallback;
+	return v;
+}
+
+static void update_gps_summary(OptionalPage *page)
+{
+	char buf[128];
+	int lat_s, lon_w;
+	double lat, lon;
+	int radius, zsel, zidx;
+	const char *en;
+
+	if (!page->gps_summary)
+		return;
+	lat_s = page->gps_lat_hemi &&
+		gtk_drop_down_get_selected(page->gps_lat_hemi) == 1;
+	lon_w = page->gps_lon_hemi &&
+		gtk_drop_down_get_selected(page->gps_lon_hemi) == 1;
+	lat = dms_to_decimal(entry_int(page->gps_lat_deg, 0),
+			     entry_int(page->gps_lat_min, 0),
+			     entry_int(page->gps_lat_centi, 0), lat_s);
+	lon = dms_to_decimal(entry_int(page->gps_lon_deg, 0),
+			     entry_int(page->gps_lon_min, 0),
+			     entry_int(page->gps_lon_centi, 0), lon_w);
+	radius = entry_int(page->gps_radius, 0);
+	en = (page->gps_enable && gtk_drop_down_get_selected(page->gps_enable) == 1)
+		     ? "On"
+		     : "Off";
+	zsel = page->gps_roam_zone ? (int)gtk_drop_down_get_selected(page->gps_roam_zone)
+				   : 0;
+	zidx = (zsel >= 0 && zsel < page->gps_zone_n) ? page->gps_zone_indices[zsel]
+						      : ROAM_UNUSED;
+	if (zidx == ROAM_UNUSED)
+		snprintf(buf, sizeof(buf), "Preview: %s  %.5f, %.5f  radius %d  (no zone)",
+			 en, lat, lon, radius);
+	else
+		snprintf(buf, sizeof(buf),
+			 "Preview: %s  %.5f, %.5f  radius %d  → roaming zone #%03d", en,
+			 lat, lon, radius, zidx + 1);
+	gtk_label_set_text(page->gps_summary, buf);
+}
+
+static void on_gps_field_changed(GtkEditable *editable, gpointer data)
+{
+	(void)editable;
+	update_gps_summary(data);
+}
+
+static void on_gps_dropdown_changed(GtkDropDown *dd, GParamSpec *pspec, gpointer data)
+{
+	(void)dd;
+	(void)pspec;
+	update_gps_summary(data);
+}
+
+static const char *roam_zone_name(OptionalPage *page, int index, char *buf, size_t buf_sz)
+{
+	cJSON *arr, *item, *name;
+
+	buf[0] = '\0';
+	if (!page->root || index < 0)
+		return buf;
+	arr = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming zone");
+	if (!arr || !cJSON_IsArray(arr))
+		return buf;
+	item = cJSON_GetArrayItem(arr, index);
+	name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
+	if (name && cJSON_IsString(name) && name->valuestring)
+		snprintf(buf, buf_sz, "%s", name->valuestring);
+	return buf;
+}
+
+static void fill_gps_roaming_zone_editor(OptionalPage *page, cJSON *zone, GtkWidget *host)
+{
+	GtkWidget *grid, *label;
+	cJSON *zones;
+	const char **zone_labels;
+	int nzones = 0;
+	int cur_zone;
+	int sel_zone = 0;
+	int i;
+	const char *en_s;
+	const char *lat_h;
+	const char *lon_h;
+
+	page->is_gps_roaming_zone = 1;
+
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
+	gtk_box_append(GTK_BOX(host), grid);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Enable"), 0, 0, 1, 1);
+	page->gps_enable = GTK_DROP_DOWN(
+		gtk_drop_down_new_from_strings((const char *[]){ "Off", "On", NULL }));
+	en_s = json_str_field(zone, "Zone enable", NULL);
+	if (en_s)
+		gtk_drop_down_set_selected(page->gps_enable,
+					   g_ascii_strcasecmp(en_s, "On") == 0 ? 1 : 0);
+	else
+		gtk_drop_down_set_selected(page->gps_enable,
+					   json_int_field(zone, "Zone enable", 0) ? 1 : 0);
+	g_signal_connect(page->gps_enable, "notify::selected",
+			 G_CALLBACK(on_gps_dropdown_changed), page);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->gps_enable), 1, 0, 4, 1);
+
+	zones = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming zone");
+	if (zones && cJSON_IsArray(zones))
+		nzones = cJSON_GetArraySize(zones);
+	page->gps_zone_n = nzones + 1;
+	page->gps_zone_indices = g_new0(int, (gsize)page->gps_zone_n);
+	zone_labels = g_new0(const char *, (gsize)page->gps_zone_n + 1);
+	page->gps_zone_indices[0] = ROAM_UNUSED;
+	zone_labels[0] = g_strdup("Disabled (0xff)");
+	cur_zone = json_int_field(zone, "Roaming zone index", ROAM_UNUSED);
+	for (i = 0; i < nzones; i++) {
+		char namebuf[48];
+		char *line;
+
+		roam_zone_name(page, i, namebuf, sizeof(namebuf));
+		line = g_strdup_printf("#%03d  %s", i + 1,
+				       namebuf[0] ? namebuf : "(unnamed)");
+		page->gps_zone_indices[i + 1] = i;
+		zone_labels[i + 1] = line;
+		if (i == cur_zone)
+			sel_zone = i + 1;
+	}
+	zone_labels[page->gps_zone_n] = NULL;
+	page->gps_roam_zone = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(zone_labels));
+	gtk_drop_down_set_selected(page->gps_roam_zone, (guint)sel_zone);
+	g_signal_connect(page->gps_roam_zone, "notify::selected",
+			 G_CALLBACK(on_gps_dropdown_changed), page);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Roaming zone"), 0, 1, 1, 1);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->gps_roam_zone), 1, 1, 4, 1);
+	for (i = 0; i < page->gps_zone_n; i++)
+		g_free((char *)zone_labels[i]);
+	g_free(zone_labels);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Latitude"), 0, 2, 1, 1);
+	page->gps_lat_deg =
+		attach_num_entry(GTK_GRID(grid), 2, 1,
+				 json_int_field(zone, "Latitude degree", 0), 3);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("°"), 2, 2, 1, 1);
+	page->gps_lat_min =
+		attach_num_entry(GTK_GRID(grid), 2, 3,
+				 json_int_field(zone, "Latitude minutes", 0), 2);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("′"), 4, 2, 1, 1);
+	page->gps_lat_centi =
+		attach_num_entry(GTK_GRID(grid), 2, 5,
+				 json_int_field(zone, "Latitude centi-minute", 0), 2);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("×0.01′"), 6, 2, 1, 1);
+	page->gps_lat_hemi = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+		(const char *[]){ "North", "South", NULL }));
+	lat_h = json_str_field(zone, "Latitude hemisphere", "North");
+	gtk_drop_down_set_selected(page->gps_lat_hemi,
+				   g_ascii_strcasecmp(lat_h, "South") == 0 ? 1 : 0);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->gps_lat_hemi), 7, 2, 1, 1);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Longitude"), 0, 3, 1, 1);
+	page->gps_lon_deg =
+		attach_num_entry(GTK_GRID(grid), 3, 1,
+				 json_int_field(zone, "Longitude degrees", 0), 3);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("°"), 2, 3, 1, 1);
+	page->gps_lon_min =
+		attach_num_entry(GTK_GRID(grid), 3, 3,
+				 json_int_field(zone, "Longitude minutes", 0), 2);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("′"), 4, 3, 1, 1);
+	page->gps_lon_centi =
+		attach_num_entry(GTK_GRID(grid), 3, 5,
+				 json_int_field(zone, "Longitude centi-minutes", 0), 2);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("×0.01′"), 6, 3, 1, 1);
+	page->gps_lon_hemi = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+		(const char *[]){ "East", "West", NULL }));
+	lon_h = json_str_field(zone, "Longitude hemisphere", "East");
+	gtk_drop_down_set_selected(page->gps_lon_hemi,
+				   g_ascii_strcasecmp(lon_h, "West") == 0 ? 1 : 0);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->gps_lon_hemi), 7, 3, 1, 1);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Radius"), 0, 4, 1, 1);
+	page->gps_radius =
+		attach_num_entry(GTK_GRID(grid), 4, 1, json_int_field(zone, "Radius", 0),
+				 5);
+	label = gtk_label_new("(radio units)");
+	gtk_widget_set_halign(label, GTK_ALIGN_START);
+	gtk_grid_attach(GTK_GRID(grid), label, 2, 4, 3, 1);
+
+	page->gps_summary = GTK_LABEL(gtk_label_new(""));
+	gtk_label_set_xalign(page->gps_summary, 0.0f);
+	gtk_label_set_wrap(page->gps_summary, TRUE);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->gps_summary), 0, 5, 8, 1);
+
+	g_signal_connect(page->gps_lat_deg, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lat_min, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lat_centi, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lon_deg, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lon_min, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lon_centi, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_radius, "changed", G_CALLBACK(on_gps_field_changed),
+			 page);
+	g_signal_connect(page->gps_lat_hemi, "notify::selected",
+			 G_CALLBACK(on_gps_dropdown_changed), page);
+	g_signal_connect(page->gps_lon_hemi, "notify::selected",
+			 G_CALLBACK(on_gps_dropdown_changed), page);
+	update_gps_summary(page);
+}
+
+static int clamp_int(int v, int lo, int hi)
+{
+	if (v < lo)
+		return lo;
+	if (v > hi)
+		return hi;
+	return v;
+}
+
+static void apply_gps_roaming_zone_to_object(OptionalPage *page, cJSON *zone)
+{
+	int zsel, zidx;
+	GtkStringObject *so;
+	const char *label;
+	cJSON *en;
+
+	if (!page->is_gps_roaming_zone || !zone)
+		return;
+
+	if (page->gps_enable) {
+		int on = gtk_drop_down_get_selected(page->gps_enable) ? 1 : 0;
+		en = cJSON_GetObjectItemCaseSensitive(zone, "Zone enable");
+		if (en && cJSON_IsNumber(en))
+			cJSON_SetNumberValue(en, on);
+		else if (en && cJSON_IsBool(en))
+			cJSON_SetBoolValue(en, on);
+		else
+			set_json_string(zone, "Zone enable", on ? "On" : "Off");
+	}
+	zsel = page->gps_roam_zone ? (int)gtk_drop_down_get_selected(page->gps_roam_zone)
+				   : 0;
+	zidx = (zsel >= 0 && zsel < page->gps_zone_n) ? page->gps_zone_indices[zsel]
+						      : ROAM_UNUSED;
+	set_json_number(zone, "Roaming zone index", zidx);
+
+	set_json_number(zone, "Latitude degree",
+			clamp_int(entry_int(page->gps_lat_deg, 0), 0, 90));
+	set_json_number(zone, "Latitude minutes",
+			clamp_int(entry_int(page->gps_lat_min, 0), 0, 59));
+	set_json_number(zone, "Latitude centi-minute",
+			clamp_int(entry_int(page->gps_lat_centi, 0), 0, 99));
+	if (page->gps_lat_hemi) {
+		so = gtk_drop_down_get_selected_item(page->gps_lat_hemi);
+		label = so ? gtk_string_object_get_string(so) : "North";
+		set_json_string(zone, "Latitude hemisphere", label);
+	}
+
+	set_json_number(zone, "Longitude degrees",
+			clamp_int(entry_int(page->gps_lon_deg, 0), 0, 180));
+	set_json_number(zone, "Longitude minutes",
+			clamp_int(entry_int(page->gps_lon_min, 0), 0, 59));
+	set_json_number(zone, "Longitude centi-minutes",
+			clamp_int(entry_int(page->gps_lon_centi, 0), 0, 99));
+	if (page->gps_lon_hemi) {
+		so = gtk_drop_down_get_selected_item(page->gps_lon_hemi);
+		label = so ? gtk_string_object_get_string(so) : "East";
+		set_json_string(zone, "Longitude hemisphere", label);
+	}
+
+	set_json_number(zone, "Radius",
+			clamp_int(entry_int(page->gps_radius, 0), 0, 65535));
+}
+
 static void show_bank_item(OptionalPage *page, cJSON *arr, int index)
 {
 	GtkWidget *child;
@@ -613,6 +1039,9 @@ static void show_bank_item(OptionalPage *page, cJSON *arr, int index)
 		section_name = page->section_names[sel];
 	if (section_name && g_ascii_strcasecmp(section_name, "Roaming zone") == 0)
 		fill_roaming_zone_editor(page, item, page->bank_detail);
+	else if (section_name &&
+		 g_ascii_strcasecmp(section_name, "GPS roaming zone") == 0)
+		fill_gps_roaming_zone_editor(page, item, page->bank_detail);
 	else
 		fill_object_editors(page, item, page->bank_detail);
 }
@@ -792,6 +1221,8 @@ static void on_optional_apply(GtkButton *btn, gpointer data)
 		}
 		if (page->is_roaming_zone) {
 			apply_roaming_zone_to_object(page, item);
+		} else if (page->is_gps_roaming_zone) {
+			apply_gps_roaming_zone_to_object(page, item);
 		} else {
 			if (page->nfields == 0) {
 				cps_gtk_toast(st, "Select a bank slot to edit");
@@ -945,7 +1376,8 @@ void cps_gtk_optional_reload(AppState *st)
 	hint = gtk_label_new(
 		"AnyTone radio settings (General, Boot, APRS, GPS, roaming, …). "
 		"Bank sections use a slot list plus Apply. Roaming zones use a dual-list "
-		"of roaming channels; bitmaps update on Apply.");
+		"of roaming channels; GPS roaming zones edit lat/lon, radius, and the "
+		"linked roaming zone. Bitmaps update on Apply.");
 	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
 	gtk_widget_set_margin_bottom(hint, 8);
 	gtk_box_append(GTK_BOX(st->optional_host), hint);

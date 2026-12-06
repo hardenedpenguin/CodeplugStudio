@@ -88,7 +88,7 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 ## Not covered yet
 
 - OpenRTX dedicated scan-list / RX-group banks (OBCF only stores indices on channels)
-- Bitfield / unit-aware optional widgets (enums use label dropdowns via
-  `__meta`; roaming channel/zone banks have master-detail + dual-list)
+- GPS roaming zone map canvas (DMS coordinate + zone-link editor is in GTK;
+  no tile/WebKit map)
 
 See [STATUS.md](STATUS.md) for the ordered backlog.

@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Optional 1-bit bools + unit label hints |
+| Last milestone | GPS roaming zone coordinate / zone-link editor |
 
 ## Done
 
@@ -71,7 +71,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Master-detail for scan lists / RX groups** — list + dual-list membership + inline Apply
 - [x] **Optional bank editors (roaming)** — master-detail slot list for array sections (Roaming channel / Roaming zone); Apply syncs matching bitmap enable bits; huge bitmaps stay hint-only
 - [x] **Roaming zone dual-list** — name + available/members lists of roaming channels (0xff empty sentinel); packs `Roaming channel index [i]` on Apply
-- [x] **Docs cleanup** — STATUS no longer assumes local `/home/repos/AnyTone` / `NicFW_CPS` checkouts; GPS roaming zone uses the generic bank editor
+- [x] **Docs cleanup** — STATUS no longer assumes local `/home/repos/AnyTone` / `NicFW_CPS` checkouts
 - [x] **Optional enum dropdowns** — schema decode emits enum labels + `__meta` choices; GTK uses drop-downs; encode accepts label or number
 - [x] **OpenRTX backend (scaffold)** — rtxlink SLIP/CAT/FMP/DAT; `.rtxc` OBCF channels/contacts/zones; mem0 dump/flash; STM32 VCP probe
 - [x] **OpenRTX multi-mem + FS + zone rebuild** — `.orxcp` archive of all NVM dumps; FMP list/read/write for `.rtxc` paths; zone put grows/shrinks membership and can append a bank
@@ -79,10 +79,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Zone delete** — toolbar Delete clears selected zone slot (OpenRTX also shrinks when clearing the last bank)
 - [x] **Admit criterion on channels** — `cps_channel.admit` + AnyTone dropdown (Always / Channel free / Diff CC·tone / Same CC)
 - [x] **Optional 1-bit + unit labels** — schema decodes 1-bit ints as bools; `__units__` from field `brief`; GTK Yes/No + label suffixes
+- [x] **GPS roaming zone editor** — DMS lat/lon + hemisphere, radius, enable, and named roaming-zone link (no WebKit map)
 
 ## Next (in order)
 
-1. [ ] GPS roaming zone specialized map UI (generic bank fields today)
+1. [ ] OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
 
 ## Radio roadmap notes
 
@@ -98,7 +99,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Explicitly not done
 
-- GPS roaming zone specialized map UI (generic bank fields today)
+- GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone drag-reorder (Move up/down + Add/Delete cover slot management)
 - OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
