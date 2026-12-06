@@ -16,11 +16,12 @@ Rules-Requires-Root: no
 Package: codeplug-studio
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Description: multi-radio Linux CPS (Anytone + nicFW + TYT)
+Description: multi-radio Linux CPS (Anytone + nicFW + TYT + Radioddity)
  Native GTK Codeplug Studio for programming supported ham radios over USB.
- Read and write Anytone DMR (.atcp), TIDRADIO TD-H3 nicFW (.h3cp), and
- TYT/Retevis MD-UV380-class (.tytcp) codeplugs, with channel editors and
- capability pages for settings, contacts, and zones.
+ Read and write Anytone DMR (.atcp), TIDRADIO TD-H3 nicFW (.h3cp),
+ TYT/Retevis MD-UV380-class (.tytcp), and Radioddity GD-77 / RD-5R (.rdcp)
+ codeplugs, with channel editors and capability pages for settings,
+ contacts, and zones.
  .
  Includes combined udev rules for common programming cables.
 

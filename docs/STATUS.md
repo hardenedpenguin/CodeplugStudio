@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Master-detail channels/zones (AnyTone + TYT) + TYT digital channel fields |
+| Last milestone | Radioddity GD-77 / RD-5R backend (HID dump/restore + channels) |
 
 ## Done
 
@@ -47,10 +47,11 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **TYT boot channel clamp** — fix out-of-range boot VFO A/B index → “Unprogrammed”
 - [x] **Master-detail editors** — Channels and Zones use list + inline Apply form (AnyTone `.editor` style) for AnyTone and TYT
 - [x] **TYT channel digital fields** — color code, timeslot, RX only, contact, scan list, RX group in channel editor
+- [x] **Radioddity GD-77 / RD-5R** — HID (15a2:0073) program mode, `.rdcp` dump/restore, channel list/get/put
 
 ## Next (in order)
 
-1. [ ] Radioddity GD77 / RD-5R + OpenGD77 family
+1. [ ] Radioddity zones / contacts / scan / RX groups + OpenGD77 serial family
 2. [ ] BTECH DMR-6x2 / Baofeng DM-32UV
 3. [ ] TYT menu / button settings blocks
 4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
@@ -62,6 +63,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - New backends: pure C under `backends/<id>/`, register in `cps_backends.c` — do **not** link Qt/libqdmr.
 - AnyTone supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
 - TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
+- Radioddity uses USB **HID** (`15a2:0073`); stock CPS cable, no DFU. OpenGD77 uses serial `1fc9:0094` (separate transport).
 
 ## Explicitly not done
 
@@ -70,7 +72,8 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- TYT / Radioddity / BTECH backends (see Next)
+- OpenGD77 / GD-73 / BTECH backends (see Next)
+- Radioddity zones/contacts/scan/RX-group editors
 
 ## How to verify right now
 

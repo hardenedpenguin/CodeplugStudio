@@ -18,8 +18,8 @@
 └──────────────────┬──────────────────────┘
        ┌───────────┼───────────┐
        ▼           ▼           ▼
-  backends/    backends/   backends/
-   anytone       nicfw      (future)
+  backends/    backends/   backends/     backends/
+   anytone       nicfw        tyt        radioddity
 ```
 
 ## Backend contract (planned)

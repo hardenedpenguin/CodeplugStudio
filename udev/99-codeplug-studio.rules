@@ -9,3 +9,5 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0660"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", MODE="0660", GROUP="dialout", TAG+="uaccess"
 # TYT / Retevis MD-UV380/390 / MD-2017 / DM-1701 (STM32 DFU program mode)
 SUBSYSTEM=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# Radioddity GD-77 / Baofeng RD-5R (HID CPS interface)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="15a2", ATTRS{idProduct}=="0073", MODE="0660", GROUP="dialout", TAG+="uaccess"

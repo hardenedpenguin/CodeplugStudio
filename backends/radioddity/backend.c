@@ -1,0 +1,308 @@
+#define _DEFAULT_SOURCE
+
+#include "cps_backend.h"
+#include "codeplug.h"
+#include "hid.h"
+#include "image.h"
+#include "protocol.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+const struct cps_backend cps_backend_radioddity;
+
+struct rd_priv {
+	struct rd_dev dev;
+	struct rd_image image;
+};
+
+static struct rd_priv *rd_priv(struct cps_session *s)
+{
+	return s ? (struct rd_priv *)s->priv : NULL;
+}
+
+static int path_is_rdcp(const char *path)
+{
+	size_t n;
+	if (!path)
+		return 0;
+	n = strlen(path);
+	return n >= 5 && strcasecmp(path + n - 5, ".rdcp") == 0;
+}
+
+static int rd_probe(char *dev_out, size_t dev_out_sz)
+{
+	if (rd_hid_probe() != 0)
+		return -1;
+	if (dev_out && dev_out_sz)
+		snprintf(dev_out, dev_out_sz, "hid:%04x:%04x", RD_HID_VID,
+			 RD_HID_PID);
+	return 0;
+}
+
+static int rd_open(struct cps_session **out, const char *device)
+{
+	struct cps_session *s;
+	struct rd_priv *priv;
+	int offline = device && strcmp(device, "-") == 0;
+
+	s = calloc(1, sizeof(*s));
+	priv = calloc(1, sizeof(*priv));
+	if (!s || !priv) {
+		free(s);
+		free(priv);
+		return -1;
+	}
+	rd_image_init(&priv->image);
+	priv->dev.current_bank = RD_BANK_NONE;
+	s->backend = &cps_backend_radioddity;
+	s->fd = -1;
+	s->priv = priv;
+
+	if (!offline) {
+		priv->dev.hid = rd_hid_open();
+		if (!priv->dev.hid) {
+			free(priv);
+			free(s);
+			return -1;
+		}
+		if (rd_enter_program(&priv->dev) != 0) {
+			rd_hid_close(priv->dev.hid);
+			free(priv);
+			free(s);
+			return -1;
+		}
+		rd_model_set_name(&priv->image,
+				  rd_model_from_id(priv->dev.model_id));
+	}
+
+	*out = s;
+	return 0;
+}
+
+static void rd_close(struct cps_session *s)
+{
+	struct rd_priv *priv = rd_priv(s);
+	if (!s)
+		return;
+	if (priv) {
+		if (priv->dev.hid) {
+			(void)rd_leave_program(&priv->dev, 0);
+			rd_hid_close(priv->dev.hid);
+			priv->dev.hid = NULL;
+		}
+		rd_image_free(&priv->image);
+		free(priv);
+	}
+	free(s);
+}
+
+static int rd_connect(struct cps_session *s, const char *device)
+{
+	struct rd_priv *priv = rd_priv(s);
+	(void)device;
+	if (!priv)
+		return -1;
+	if (priv->dev.hid) {
+		(void)rd_leave_program(&priv->dev, 0);
+		rd_hid_close(priv->dev.hid);
+		priv->dev.hid = NULL;
+	}
+	priv->dev.hid = rd_hid_open();
+	if (!priv->dev.hid)
+		return -1;
+	priv->dev.in_program = 0;
+	priv->dev.current_bank = RD_BANK_NONE;
+	if (rd_enter_program(&priv->dev) != 0) {
+		rd_hid_close(priv->dev.hid);
+		priv->dev.hid = NULL;
+		return -1;
+	}
+	rd_model_set_name(&priv->image, rd_model_from_id(priv->dev.model_id));
+	return 0;
+}
+
+static int rd_identify(struct cps_session *s, struct cps_identity *id)
+{
+	struct rd_priv *priv = rd_priv(s);
+
+	if (!s || !id)
+		return -1;
+	memset(id, 0, sizeof(*id));
+	snprintf(id->vendor, sizeof(id->vendor), "Radioddity");
+	snprintf(id->backend_id, sizeof(id->backend_id), "radioddity");
+	if (priv && priv->dev.model_id[0])
+		rd_model_set_name(&priv->image,
+				  rd_model_from_id(priv->dev.model_id));
+	if (priv && priv->image.model_name[0])
+		snprintf(id->model, sizeof(id->model), "%s",
+			 priv->image.model_name);
+	else
+		snprintf(id->model, sizeof(id->model), "(offline)");
+	if (priv && priv->dev.model_id[0])
+		snprintf(id->firmware, sizeof(id->firmware), "%s",
+			 priv->dev.model_id);
+	return 0;
+}
+
+static int dump_segments(struct rd_dev *dev, struct rd_image *img,
+			 cps_progress_fn cb, void *ud)
+{
+	uint64_t total = RD_SEG0_SIZE + RD_SEG1_SIZE;
+	uint64_t done = 0;
+
+	if (rd_image_alloc(img) != 0)
+		return -1;
+	rd_model_set_name(img, rd_model_from_id(dev->model_id));
+
+	for (uint32_t off = 0; off < RD_SEG0_SIZE; off += 32) {
+		if (rd_read_blocks(dev, RD_SEG0_ADDR + off, img->seg0 + off, 32) !=
+		    0)
+			return -1;
+		done += 32;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "read", ud);
+	}
+	for (uint32_t off = 0; off < RD_SEG1_SIZE; off += 32) {
+		if (rd_read_blocks(dev, RD_SEG1_ADDR + off, img->seg1 + off, 32) !=
+		    0)
+			return -1;
+		done += 32;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "read", ud);
+	}
+	return 0;
+}
+
+static int write_segments(struct rd_dev *dev, const struct rd_image *img,
+			  cps_progress_fn cb, void *ud)
+{
+	uint64_t total = RD_SEG0_SIZE + RD_SEG1_SIZE;
+	uint64_t done = 0;
+
+	if (!img || !img->have)
+		return -1;
+	for (uint32_t off = 0; off < RD_SEG0_SIZE; off += 32) {
+		if (rd_write_blocks(dev, RD_SEG0_ADDR + off, img->seg0 + off,
+				    32) != 0)
+			return -1;
+		done += 32;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "write",
+			   ud);
+	}
+	for (uint32_t off = 0; off < RD_SEG1_SIZE; off += 32) {
+		if (rd_write_blocks(dev, RD_SEG1_ADDR + off, img->seg1 + off,
+				    32) != 0)
+			return -1;
+		done += 32;
+		if (cb)
+			cb((unsigned long)done, (unsigned long)total, "write",
+			   ud);
+	}
+	return 0;
+}
+
+static int rd_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct rd_priv *priv = rd_priv(s);
+	int rc;
+
+	if (!priv || !priv->dev.hid)
+		return -1;
+	if (!priv->dev.in_program && rd_enter_program(&priv->dev) != 0)
+		return -1;
+	rc = dump_segments(&priv->dev, &priv->image, cb, ud);
+	(void)rd_leave_program(&priv->dev, 0);
+	return rc;
+}
+
+static int rd_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
+{
+	struct rd_priv *priv = rd_priv(s);
+	int rc;
+
+	if (!priv || !priv->dev.hid || !priv->image.have)
+		return -1;
+	if (!priv->dev.in_program && rd_enter_program(&priv->dev) != 0)
+		return -1;
+	rc = write_segments(&priv->dev, &priv->image, cb, ud);
+	(void)rd_leave_program(&priv->dev, 1);
+	return rc;
+}
+
+static int rd_import_file(struct cps_session *s, const char *path)
+{
+	struct rd_priv *priv = rd_priv(s);
+	if (!priv || !path)
+		return -1;
+	if (!path_is_rdcp(path)) {
+		fprintf(stderr, "radioddity: supported import is .rdcp\n");
+		return -1;
+	}
+	return rd_image_load(&priv->image, path);
+}
+
+static int rd_export_file(struct cps_session *s, const char *path)
+{
+	struct rd_priv *priv = rd_priv(s);
+	if (!priv || !path || !priv->image.have)
+		return -1;
+	if (!path_is_rdcp(path)) {
+		fprintf(stderr, "radioddity: supported export is .rdcp\n");
+		return -1;
+	}
+	return rd_image_save(&priv->image, path);
+}
+
+static int rd_write_allowed(struct cps_session *s, char *err, size_t err_sz)
+{
+	struct rd_priv *priv = rd_priv(s);
+	if (!priv || !priv->image.have) {
+		if (err && err_sz)
+			snprintf(err, err_sz, "No codeplug loaded");
+		return 0;
+	}
+	return 1;
+}
+
+static int rd_list_channels(struct cps_session *s, struct cps_channel *out,
+			    size_t cap)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_list_channels(&priv->image, out, cap) : -1;
+}
+
+static int rd_get_channel(struct cps_session *s, int number,
+			  struct cps_channel *out)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_get_channel(&priv->image, number, out) : -1;
+}
+
+static int rd_put_channel(struct cps_session *s, const struct cps_channel *in)
+{
+	struct rd_priv *priv = rd_priv(s);
+	return priv ? rd_cp_put_channel(&priv->image, in) : -1;
+}
+
+const struct cps_backend cps_backend_radioddity = {
+	.id = "radioddity",
+	.display_name = "Radioddity GD-77 / RD-5R",
+	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR,
+	.probe = rd_probe,
+	.open = rd_open,
+	.close = rd_close,
+	.connect = rd_connect,
+	.identify = rd_identify,
+	.read_all = rd_read_all,
+	.write_all = rd_write_all,
+	.import_file = rd_import_file,
+	.export_file = rd_export_file,
+	.write_allowed = rd_write_allowed,
+	.list_channels = rd_list_channels,
+	.get_channel = rd_get_channel,
+	.put_channel = rd_put_channel,
+};

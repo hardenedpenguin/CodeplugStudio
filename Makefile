@@ -28,7 +28,13 @@ TYT_SRCS = backends/tyt/backend.c \
 	backends/tyt/codeplug.c \
 	backends/tyt/settings.c \
 	backends/tyt/util.c
-BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS)
+RADIODDITY_SRCS = backends/radioddity/backend.c \
+	backends/radioddity/hid.c \
+	backends/radioddity/protocol.c \
+	backends/radioddity/image.c \
+	backends/radioddity/codeplug.c \
+	backends/radioddity/util.c
+BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -63,6 +69,7 @@ $(BIN): $(OBJS)
 backends/nicfw/%.o: CPPFLAGS += -Ibackends/nicfw/include
 backends/anytone/%.o: CPPFLAGS += -Ibackends/anytone/include -Ibackends/anytone
 backends/tyt/%.o: CPPFLAGS += -Ibackends/tyt/include
+backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c
