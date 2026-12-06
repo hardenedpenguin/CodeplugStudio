@@ -7,63 +7,153 @@
 typedef struct {
 	AppState *st;
 	struct cps_radio_id rid;
-	GtkWindow *dialog;
+	GtkWidget *detail;
+	GtkWidget *empty;
+	GtkLabel *heading;
 	GtkEntry *name;
 	GtkEntry *id;
+	GtkWidget *apply;
+	int loaded;
 } RadioIdEdit;
 
-static void on_radio_id_save(GtkButton *btn, gpointer data)
+static void rid_detail_clear(RadioIdEdit *ctx);
+static void rid_detail_load(RadioIdEdit *ctx, const struct cps_radio_id *r);
+static void select_radio_id_number(GtkListBox *list, int number);
+
+static void free_radio_id_edit(gpointer data)
+{
+	g_free(data);
+}
+
+static void rid_detail_clear(RadioIdEdit *ctx)
+{
+	if (!ctx)
+		return;
+	ctx->loaded = 0;
+	memset(&ctx->rid, 0, sizeof(ctx->rid));
+	if (ctx->empty)
+		gtk_widget_set_visible(ctx->empty, TRUE);
+	if (ctx->detail)
+		gtk_widget_set_visible(ctx->detail, FALSE);
+}
+
+static void rid_detail_load(RadioIdEdit *ctx, const struct cps_radio_id *r)
+{
+	char heading[64], idbuf[32];
+
+	if (!ctx || !r)
+		return;
+	ctx->rid = *r;
+	ctx->loaded = 1;
+	snprintf(heading, sizeof(heading), "Radio ID %d", r->number);
+	gtk_label_set_text(ctx->heading, heading);
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), r->name);
+	snprintf(idbuf, sizeof(idbuf), "%u", r->id);
+	gtk_editable_set_text(GTK_EDITABLE(ctx->id), idbuf);
+	gtk_widget_set_visible(ctx->empty, FALSE);
+	gtk_widget_set_visible(ctx->detail, TRUE);
+}
+
+static void select_radio_id_number(GtkListBox *list, int number)
+{
+	GtkWidget *child;
+
+	if (!list || number < 1)
+		return;
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(list)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		struct cps_radio_id *r;
+
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		r = g_object_get_data(G_OBJECT(child), "radio-id");
+		if (r && r->number == number) {
+			gtk_list_box_select_row(list, GTK_LIST_BOX_ROW(child));
+			return;
+		}
+	}
+}
+
+static void on_radio_id_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
 	RadioIdEdit *ctx = data;
-	struct cps_radio_id r = ctx->rid;
+	struct cps_radio_id *r;
+	(void)box;
+
+	if (!ctx)
+		return;
+	if (!row) {
+		rid_detail_clear(ctx);
+		return;
+	}
+	r = g_object_get_data(G_OBJECT(row), "radio-id");
+	if (r)
+		rid_detail_load(ctx, r);
+	else
+		rid_detail_clear(ctx);
+}
+
+static void on_radio_id_apply(GtkButton *btn, gpointer data)
+{
+	RadioIdEdit *ctx = data;
+	struct cps_radio_id r;
 	unsigned long id = 0;
 	(void)btn;
 
+	if (!ctx || !ctx->loaded || !ctx->st->session ||
+	    !ctx->st->session->backend->put_radio_id)
+		return;
+	r = ctx->rid;
 	snprintf(r.name, sizeof(r.name), "%s",
 		 gtk_editable_get_text(GTK_EDITABLE(ctx->name)));
 	sscanf(gtk_editable_get_text(GTK_EDITABLE(ctx->id)), "%lu", &id);
 	r.id = (uint32_t)id;
 
-	if (!ctx->st->session->backend->put_radio_id ||
-	    ctx->st->session->backend->put_radio_id(ctx->st->session, &r) != 0) {
+	if (ctx->st->session->backend->put_radio_id(ctx->st->session, &r) != 0) {
 		cps_gtk_toast(ctx->st, "Failed to save radio ID");
 		return;
 	}
 	cps_gtk_set_dirty(ctx->st, 1);
-	gtk_window_destroy(ctx->dialog);
+	cps_gtk_toast(ctx->st, "Radio ID saved");
 	cps_gtk_radio_ids_reload(ctx->st);
+	{
+		GtkListBox *list =
+			g_object_get_data(G_OBJECT(ctx->st->radio_ids_host), "radio-id-list");
+		if (list)
+			select_radio_id_number(list, r.number);
+	}
 }
 
-static void free_radio_id_edit(gpointer data, GObject *obj)
-{
-	(void)obj;
-	g_free(data);
-}
-
-static void open_radio_id_dialog(AppState *st, const struct cps_radio_id *r, int is_new)
+static RadioIdEdit *build_radio_id_editor(AppState *st)
 {
 	RadioIdEdit *ctx = g_malloc0(sizeof(*ctx));
-	GtkWidget *dialog, *box, *grid, *actions, *cancel, *save;
-	char title[48], idbuf[32];
+	GtkWidget *scroll, *box, *grid, *actions;
 	int row = 0;
 
 	ctx->st = st;
-	ctx->rid = *r;
-	snprintf(title, sizeof(title), "%s radio ID %d", is_new ? "Add" : "Edit",
-		 r->number);
-	dialog = gtk_window_new();
-	ctx->dialog = GTK_WINDOW(dialog);
-	gtk_window_set_title(GTK_WINDOW(dialog), title);
-	gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(st->win));
-	gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-	g_object_weak_ref(G_OBJECT(dialog), free_radio_id_edit, ctx);
+	ctx->empty = gtk_label_new("Select a radio ID to edit, or add a new one.");
+	gtk_widget_set_halign(ctx->empty, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign(ctx->empty, GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand(ctx->empty, TRUE);
+	gtk_widget_set_vexpand(ctx->empty, TRUE);
 
+	scroll = gtk_scrolled_window_new();
+	gtk_widget_set_hexpand(scroll, TRUE);
+	gtk_widget_set_vexpand(scroll, TRUE);
 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 	gtk_widget_set_margin_top(box, 16);
 	gtk_widget_set_margin_bottom(box, 16);
 	gtk_widget_set_margin_start(box, 16);
 	gtk_widget_set_margin_end(box, 16);
-	gtk_window_set_child(GTK_WINDOW(dialog), box);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), box);
+	ctx->detail = scroll;
+	gtk_widget_set_visible(ctx->detail, FALSE);
+
+	ctx->heading = GTK_LABEL(gtk_label_new(""));
+	gtk_widget_add_css_class(GTK_WIDGET(ctx->heading), "title-2");
+	gtk_widget_set_halign(GTK_WIDGET(ctx->heading), GTK_ALIGN_START);
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(ctx->heading));
+
 	grid = gtk_grid_new();
 	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
 	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
@@ -79,50 +169,36 @@ static void open_radio_id_dialog(AppState *st, const struct cps_radio_id *r, int
 	} while (0)
 
 	ctx->name = GTK_ENTRY(gtk_entry_new());
-	gtk_editable_set_text(GTK_EDITABLE(ctx->name), r->name);
 	gtk_entry_set_max_length(ctx->name, 16);
+	gtk_widget_set_hexpand(GTK_WIDGET(ctx->name), TRUE);
 	ROW("Name", GTK_WIDGET(ctx->name));
 	ctx->id = GTK_ENTRY(gtk_entry_new());
-	snprintf(idbuf, sizeof(idbuf), "%u", r->id);
-	gtk_editable_set_text(GTK_EDITABLE(ctx->id), idbuf);
+	gtk_widget_set_hexpand(GTK_WIDGET(ctx->id), TRUE);
 	ROW("DMR ID", GTK_WIDGET(ctx->id));
 #undef ROW
 
 	actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	cancel = gtk_button_new_with_label("Cancel");
-	save = gtk_button_new_with_label("Save");
+	ctx->apply = gtk_button_new_with_label("Apply");
+	gtk_widget_add_css_class(ctx->apply, "suggested-action");
 	gtk_widget_set_halign(actions, GTK_ALIGN_END);
-	gtk_widget_add_css_class(save, "suggested-action");
-	g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy),
-				 dialog);
-	g_signal_connect(save, "clicked", G_CALLBACK(on_radio_id_save), ctx);
-	gtk_box_append(GTK_BOX(actions), cancel);
-	gtk_box_append(GTK_BOX(actions), save);
+	g_signal_connect(ctx->apply, "clicked", G_CALLBACK(on_radio_id_apply), ctx);
+	gtk_box_append(GTK_BOX(actions), ctx->apply);
 	gtk_box_append(GTK_BOX(box), actions);
-	gtk_window_present(GTK_WINDOW(dialog));
-}
-
-static void on_radio_id_row(GtkListBox *box, GtkListBoxRow *row, gpointer data)
-{
-	struct cps_radio_id *r;
-	(void)box;
-	if (!row)
-		return;
-	r = g_object_get_data(G_OBJECT(row), "radio-id");
-	if (r)
-		open_radio_id_dialog(data, r, 0);
+	return ctx;
 }
 
 static void on_add_radio_id(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
+	RadioIdEdit *ctx;
 	struct cps_radio_id list[256];
 	struct cps_radio_id r;
 	int n, slot_used[251];
 	int num = 1;
 	(void)btn;
 
-	if (!st->session || !st->session->backend->list_radio_ids)
+	if (!st->session || !st->session->backend->list_radio_ids ||
+	    !st->session->backend->put_radio_id)
 		return;
 	memset(slot_used, 0, sizeof(slot_used));
 	n = st->session->backend->list_radio_ids(st->session, list, 256);
@@ -141,14 +217,30 @@ static void on_add_radio_id(GtkButton *btn, gpointer data)
 	memset(&r, 0, sizeof(r));
 	r.number = num;
 	snprintf(r.name, sizeof(r.name), "ID %d", num);
-	open_radio_id_dialog(st, &r, 1);
+
+	ctx = g_object_get_data(G_OBJECT(st->radio_ids_host), "radio-id-edit");
+	if (!ctx)
+		return;
+	{
+		GtkListBox *list =
+			g_object_get_data(G_OBJECT(st->radio_ids_host), "radio-id-list");
+		if (list)
+			gtk_list_box_unselect_all(list);
+	}
+	rid_detail_load(ctx, &r);
+	cps_gtk_toast(st, "New radio ID pending — edit fields and click Apply");
 }
 
 void cps_gtk_radio_ids_reload(AppState *st)
 {
-	GtkWidget *child, *scroller, *list, *toolbar, *add;
+	GtkWidget *child, *scroller, *list, *toolbar, *add, *paned, *right;
+	RadioIdEdit *ctx;
 	struct cps_radio_id *ids;
-	int n, cap = 256;
+	int n, cap = 256, keep = 0;
+
+	ctx = g_object_get_data(G_OBJECT(st->radio_ids_host), "radio-id-edit");
+	if (ctx && ctx->loaded)
+		keep = ctx->rid.number;
 
 	while ((child = gtk_widget_get_first_child(st->radio_ids_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->radio_ids_host), child);
@@ -171,23 +263,54 @@ void cps_gtk_radio_ids_reload(AppState *st)
 
 	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_margin_bottom(toolbar, 8);
-	add = gtk_button_new_with_label("Add radio ID");
-	gtk_widget_add_css_class(add, "suggested-action");
-	g_signal_connect(add, "clicked", G_CALLBACK(on_add_radio_id), st);
-	gtk_box_append(GTK_BOX(toolbar), add);
+	if (st->session->backend->put_radio_id) {
+		add = gtk_button_new_with_label("Add radio ID");
+		gtk_widget_add_css_class(add, "suggested-action");
+		g_signal_connect(add, "clicked", G_CALLBACK(on_add_radio_id), st);
+		gtk_box_append(GTK_BOX(toolbar), add);
+	}
 	{
 		char summary[48];
 		snprintf(summary, sizeof(summary), "%d radio ID%s", n, n == 1 ? "" : "s");
 		gtk_box_append(GTK_BOX(toolbar), gtk_label_new(summary));
 	}
+	if (n == 0)
+		gtk_box_append(GTK_BOX(toolbar),
+			       gtk_label_new("No radio IDs — click Add radio ID."));
 	gtk_box_append(GTK_BOX(st->radio_ids_host), toolbar);
+
+	paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_hexpand(paned, TRUE);
+	gtk_widget_set_vexpand(paned, TRUE);
+	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
+	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	gtk_box_append(GTK_BOX(st->radio_ids_host), paned);
 
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_widget_set_size_request(scroller, 280, -1);
 	list = gtk_list_box_new();
+	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
-	g_signal_connect(list, "row-activated", G_CALLBACK(on_radio_id_row), st);
+	g_object_set_data(G_OBJECT(st->radio_ids_host), "radio-id-list", list);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
+
+	ctx = build_radio_id_editor(st);
+	g_object_set_data_full(G_OBJECT(st->radio_ids_host), "radio-id-edit", ctx,
+			       free_radio_id_edit);
+	right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(right, TRUE);
+	gtk_widget_set_vexpand(right, TRUE);
+	gtk_box_append(GTK_BOX(right), ctx->empty);
+	gtk_box_append(GTK_BOX(right), ctx->detail);
+	gtk_paned_set_end_child(GTK_PANED(paned), right);
+
+	if (st->session->backend->put_radio_id)
+		g_signal_connect(list, "row-selected", G_CALLBACK(on_radio_id_selected),
+				 ctx);
 
 	{
 		static const CpsGtkCol cols[] = {
@@ -218,7 +341,21 @@ void cps_gtk_radio_ids_reload(AppState *st)
 		}
 	}
 	g_free(ids);
-	gtk_box_append(GTK_BOX(st->radio_ids_host), scroller);
+
+	if (keep > 0)
+		select_radio_id_number(GTK_LIST_BOX(list), keep);
+	else {
+		GtkWidget *c;
+		for (c = gtk_widget_get_first_child(list); c;
+		     c = gtk_widget_get_next_sibling(c)) {
+			if (GTK_IS_LIST_BOX_ROW(c) &&
+			    g_object_get_data(G_OBJECT(c), "radio-id")) {
+				gtk_list_box_select_row(GTK_LIST_BOX(list),
+							GTK_LIST_BOX_ROW(c));
+				break;
+			}
+		}
+	}
 }
 
 void cps_gtk_radio_ids_build(AppState *st)
