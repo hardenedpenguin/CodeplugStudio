@@ -114,12 +114,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Next (in order)
 
-1. RepeaterBook provider (API token) if Hearham coverage is insufficient
-2. nicFW / OpenRTX polish only as real gaps appear (Hearham covers nearby import; VFO/cal shipped)
-
-## Deferred / needs credentials
-
-- RepeaterBook (API token) — keep Hearham as default nearby source until coverage is a problem
+_None — planned backlog is clear. Pick up polish only as real gaps appear._
 
 ## Radio roadmap notes
 
