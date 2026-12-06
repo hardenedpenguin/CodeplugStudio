@@ -821,6 +821,76 @@ static void on_channel_move_down(GtkButton *btn, gpointer data)
 	on_move_channel(data, 1);
 }
 
+static GdkContentProvider *on_channel_drag_prepare(GtkDragSource *source, double x, double y,
+						   gpointer data)
+{
+	GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+	struct cps_channel *ch = g_object_get_data(G_OBJECT(widget), "channel");
+	(void)x;
+	(void)y;
+	(void)data;
+
+	if (!ch)
+		return NULL;
+	return gdk_content_provider_new_typed(G_TYPE_INT, ch->number);
+}
+
+static gboolean on_channel_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+				gpointer data)
+{
+	AppState *st = data;
+	GtkListBox *list =
+		GTK_LIST_BOX(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)));
+	GtkListBoxRow *dest;
+	struct cps_channel *dch;
+	int src_num, dest_num;
+	(void)x;
+
+	if (!st || !G_VALUE_HOLDS(value, G_TYPE_INT))
+		return FALSE;
+	src_num = g_value_get_int(value);
+	dest = gtk_list_box_get_row_at_y(list, (int)y);
+	if (!dest)
+		return FALSE;
+	dch = g_object_get_data(G_OBJECT(dest), "channel");
+	if (!dch)
+		return FALSE;
+	dest_num = dch->number;
+	if (src_num == dest_num)
+		return TRUE;
+	if (swap_channel_slots(st, src_num, dest_num) != 0) {
+		cps_gtk_toast(st, "Failed to reorder channel");
+		return FALSE;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_channels_reload(st);
+	{
+		GtkListBox *reloaded =
+			g_object_get_data(G_OBJECT(st->channels_host), "channel-list");
+		if (reloaded)
+			select_channel_number(reloaded, dest_num);
+	}
+	cps_gtk_set_status(st, "Moved CH%03d ↔ CH%03d", src_num, dest_num);
+	return TRUE;
+}
+
+static void channel_row_enable_drag(GtkWidget *row)
+{
+	GtkDragSource *src = gtk_drag_source_new();
+
+	gtk_drag_source_set_actions(src, GDK_ACTION_MOVE);
+	g_signal_connect(src, "prepare", G_CALLBACK(on_channel_drag_prepare), NULL);
+	gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(src));
+}
+
+static void channel_list_enable_drop(GtkWidget *list, AppState *st)
+{
+	GtkDropTarget *target = gtk_drop_target_new(G_TYPE_INT, GDK_ACTION_MOVE);
+
+	g_signal_connect(target, "drop", G_CALLBACK(on_channel_drop), st);
+	gtk_widget_add_controller(list, GTK_EVENT_CONTROLLER(target));
+}
+
 static void on_add_channel(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
@@ -944,10 +1014,13 @@ void cps_gtk_channels_reload(AppState *st)
 	{
 		GtkWidget *up = gtk_button_new_with_label("Move up");
 		GtkWidget *down = gtk_button_new_with_label("Move down");
+		GtkWidget *hint = gtk_label_new("or drag rows");
 		g_signal_connect(up, "clicked", G_CALLBACK(on_channel_move_up), st);
 		g_signal_connect(down, "clicked", G_CALLBACK(on_channel_move_down), st);
 		gtk_box_append(GTK_BOX(toolbar), up);
 		gtk_box_append(GTK_BOX(toolbar), down);
+		gtk_widget_add_css_class(hint, "dim-label");
+		gtk_box_append(GTK_BOX(toolbar), hint);
 	}
 	{
 		char summary[64];
@@ -975,6 +1048,8 @@ void cps_gtk_channels_reload(AppState *st)
 	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
 	g_object_set_data(G_OBJECT(st->channels_host), "channel-list", list);
+	if (st->session->backend->put_channel && st->session->backend->get_channel)
+		channel_list_enable_drop(list, st);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
 	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
 
@@ -1018,6 +1093,8 @@ void cps_gtk_channels_reload(AppState *st)
 		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row),
 					  cps_gtk_table_row(cols, cells, ncols, 0));
 		g_object_set_data_full(G_OBJECT(row), "channel", copy, g_free);
+		if (st->session->backend->put_channel && st->session->backend->get_channel)
+			channel_row_enable_drag(row);
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}
 	g_free(channels);
