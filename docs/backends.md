@@ -78,6 +78,10 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - `copy-channels` / `copy-zones`: overwrite destination channels or zones from a
   source dump (same family / backend).
 - `restore --verify`: after write, re-read the radio and compare dump images.
+- `import-repeaters -o DUMP (--lat/--lon | --grid) [--radius-km N] [--bands …] [--mode fm|dmr|all]`:
+  Hearham.com repeater list (XDG-cached) filtered by distance/band/mode → new
+  channel slots (skips duplicate RX/TX). GTK Channels → “Import repeaters…”.
+  Attribution: repeater data from Hearham.com.
 
 ### OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701
 

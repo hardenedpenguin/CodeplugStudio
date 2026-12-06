@@ -101,6 +101,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Talkgroup import** — BrandMeister JSON + CSV → group contacts; CLI `import-tg`; GTK Contacts “Import talkgroups”
 - [x] **copy-contacts** — copy contacts between same-family dumps (`copy-contacts -i SRC -o DST`)
 - [x] **Radioddity GD-77 callsign DB** — HID banks 3/4, `ID-V001` header, max 10920 entries
+- [x] **Nearby repeater import** — Hearham.com directory; lat/lon or Maidenhead grid + radius/band/mode filters; GTK Channels “Import repeaters…” + CLI `import-repeaters`
 
 ## Next (in order)
 

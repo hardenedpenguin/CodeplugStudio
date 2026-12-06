@@ -8,7 +8,8 @@ LIBS    ?= -lm -pthread
 BIN = codeplug-studio
 
 COMMON_SRCS = common/src/cps_util.c common/src/cps_serial.c common/src/cps_backends.c \
-	common/src/cps_userdb.c common/src/cps_http.c common/src/cps_talkgroups.c
+	common/src/cps_userdb.c common/src/cps_http.c common/src/cps_talkgroups.c \
+	common/src/cps_repeaters.c
 NICFW_SRCS = backends/nicfw/backend.c \
 	backends/nicfw/protocol.c \
 	backends/nicfw/eeprom.c \

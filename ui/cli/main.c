@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 
 #include "cps_backend.h"
+#include "cps_repeaters.h"
 #include "cps_serial.h"
 #include "cps_talkgroups.h"
 #include "cps_userdb.h"
@@ -31,6 +32,10 @@ static void usage(const char *argv0)
 		"                                      (AnyTone / TYT / OpenGD77 / RF / DM-32 / GD-77)\n"
 		"  %s import-tg [-i FILE.json|.csv] -o DUMP [--fetch] [--limit N] [-b BACKEND]\n"
 		"                                      Import BrandMeister/CSV talkgroups as group contacts\n"
+		"  %s import-repeaters -o DUMP (--lat LAT --lon LON | --grid GRID)\n"
+		"                 [--radius-km N] [--bands 2m,70cm,…] [--mode fm|dmr|all]\n"
+		"                 [--limit N] [--fetch] [-b BACKEND]\n"
+		"                                      Search Hearham repeaters and add as channels\n"
 		"  %s copy-contacts -i SRC.dump -o DST.dump [-b BACKEND]\n"
 		"                                      Copy contacts into another dump (same family)\n"
 		"  %s copy-channels -i SRC.dump -o DST.dump [-b BACKEND]\n"
@@ -52,9 +57,11 @@ static void usage(const char *argv0)
 		"radioid.net when missing or older than 7 days. --fetch forces a "
 		"refresh; --fetch-only downloads and exits.\n"
 		"--country filters before capacity clip (e.g. usa, germany, 'United States').\n"
-		"Radio capacity is reported; oversized selections are clipped to the device max.\n",
+		"Radio capacity is reported; oversized selections are clipped to the device max.\n"
+		"import-repeaters uses Hearham.com (cached under XDG); --fetch refreshes the list.\n"
+		"Default bands 2m,70cm; default radius 50 km; --mode all imports FM and DMR.\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
-		argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
+		argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 static const char *backend_for_path(const char *path)
@@ -587,6 +594,153 @@ static int cmd_import_tg(const char *backend_id, const char *in_path, const char
 	return 0;
 }
 
+static uint32_t parse_rpt_bands(const char *s)
+{
+	uint32_t bands = 0;
+	char buf[128];
+	char *tok, *save = NULL;
+
+	if (!s || !s[0])
+		return CPS_RPT_BAND_2M | CPS_RPT_BAND_70CM;
+	snprintf(buf, sizeof(buf), "%s", s);
+	for (tok = strtok_r(buf, ",/| ", &save); tok; tok = strtok_r(NULL, ",/| ", &save)) {
+		if (strcasecmp(tok, "2m") == 0 || strcmp(tok, "144") == 0)
+			bands |= CPS_RPT_BAND_2M;
+		else if (strcasecmp(tok, "70cm") == 0 || strcmp(tok, "440") == 0 ||
+			 strcasecmp(tok, "uhf") == 0)
+			bands |= CPS_RPT_BAND_70CM;
+		else if (strcasecmp(tok, "1.25m") == 0 || strcasecmp(tok, "125cm") == 0 ||
+			 strcmp(tok, "220") == 0)
+			bands |= CPS_RPT_BAND_125CM;
+		else if (strcasecmp(tok, "6m") == 0 || strcmp(tok, "50") == 0)
+			bands |= CPS_RPT_BAND_6M;
+		else if (strcasecmp(tok, "gmrs") == 0)
+			bands |= CPS_RPT_BAND_GMRS;
+		else if (strcasecmp(tok, "ham") == 0)
+			bands |= CPS_RPT_BAND_HAM;
+		else if (strcasecmp(tok, "all") == 0)
+			bands |= CPS_RPT_BAND_ALL;
+	}
+	return bands ? bands : (CPS_RPT_BAND_2M | CPS_RPT_BAND_70CM);
+}
+
+static uint32_t parse_rpt_modes(const char *s)
+{
+	if (!s || !s[0] || strcasecmp(s, "all") == 0)
+		return CPS_RPT_MODE_ALL;
+	if (strcasecmp(s, "fm") == 0 || strcasecmp(s, "analog") == 0)
+		return CPS_RPT_MODE_FM;
+	if (strcasecmp(s, "dmr") == 0 || strcasecmp(s, "digital") == 0)
+		return CPS_RPT_MODE_DMR;
+	return CPS_RPT_MODE_ALL;
+}
+
+static int cmd_import_repeaters(const char *backend_id, const char *out_path, int fetch,
+				size_t limit, double lat, double lon, const char *grid,
+				double radius_km, const char *bands_s, const char *mode_s)
+{
+	char unused[8] = "";
+	char cache[512];
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_repeater_db all, near;
+	struct cps_repeater_query q;
+	size_t skipped = 0, n_import;
+	int n;
+
+	if (!out_path || !out_path[0]) {
+		fprintf(stderr, "import-repeaters requires -o DUMP\n");
+		return 1;
+	}
+	if (grid && grid[0]) {
+		if (cps_rpt_grid_to_latlon(grid, &lat, &lon) != 0) {
+			fprintf(stderr, "invalid Maidenhead grid: %s\n", grid);
+			return 1;
+		}
+	}
+	if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+		fprintf(stderr, "import-repeaters requires --lat/--lon or --grid\n");
+		return 1;
+	}
+
+	if (cps_rpt_ensure(cache, sizeof(cache), fetch, -1, progress_stderr, NULL) != 0)
+		return 1;
+	fputc('\n', stderr);
+
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b)
+		return 1;
+	if (!b->list_channels || !b->put_channel || !b->import_file || !b->export_file) {
+		fprintf(stderr, "backend %s cannot import repeater channels into a dump\n",
+			b->id);
+		return 1;
+	}
+
+	cps_rpt_init(&all);
+	cps_rpt_init(&near);
+	if (cps_rpt_load_json(&all, cache) != 0) {
+		fprintf(stderr, "failed to load repeater cache %s\n", cache);
+		return 1;
+	}
+
+	memset(&q, 0, sizeof(q));
+	q.lat = lat;
+	q.lon = lon;
+	q.radius_km = radius_km > 0.0 ? radius_km : 50.0;
+	q.bands = parse_rpt_bands(bands_s);
+	q.modes = parse_rpt_modes(mode_s);
+	q.operational_only = 1;
+	if (!(b->capabilities & CPS_CAP_CHANNELS_DMR))
+		q.modes &= ~CPS_RPT_MODE_DMR;
+	if (!(b->capabilities & CPS_CAP_CHANNELS_ANALOG))
+		q.modes &= ~CPS_RPT_MODE_FM;
+	if (!q.modes)
+		q.modes = CPS_RPT_MODE_ALL;
+
+	if (cps_rpt_filter(&all, &near, &q) != 0) {
+		cps_rpt_free(&all);
+		return 1;
+	}
+	cps_rpt_free(&all);
+
+	n_import = near.count;
+	if (limit && limit < n_import)
+		n_import = limit;
+	fprintf(stderr, "repeaters: %zu match within %.1f km (importing %zu)\n", near.count,
+		q.radius_km, n_import);
+
+	if (b->open(&s, "-") != 0) {
+		cps_rpt_free(&near);
+		return 1;
+	}
+	if (b->import_file(s, out_path) != 0) {
+		fprintf(stderr, "failed to open dump %s\n", out_path);
+		b->close(s);
+		cps_rpt_free(&near);
+		return 1;
+	}
+	n = cps_rpt_import_channels(s, near.items, n_import, &skipped);
+	cps_rpt_free(&near);
+	if (n < 0) {
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(s);
+		return 1;
+	}
+	printf("Imported %d repeaters into %s (%zu skipped)\n", n, out_path, skipped);
+	b->close(s);
+	return 0;
+}
+
 static int cmd_copy_contacts(const char *backend_id, const char *in_path,
 			     const char *out_path)
 {
@@ -963,12 +1117,17 @@ int main(int argc, char **argv)
 	if (strcmp(cmd, "dump") == 0 || strcmp(cmd, "restore") == 0 ||
 	    strcmp(cmd, "export") == 0 || strcmp(cmd, "import") == 0 ||
 	    strcmp(cmd, "identify") == 0 || strcmp(cmd, "callsign-db") == 0 ||
-	    strcmp(cmd, "import-tg") == 0 || strcmp(cmd, "copy-contacts") == 0 ||
-	    strcmp(cmd, "copy-channels") == 0 || strcmp(cmd, "copy-zones") == 0) {
+	    strcmp(cmd, "import-tg") == 0 || strcmp(cmd, "import-repeaters") == 0 ||
+	    strcmp(cmd, "copy-contacts") == 0 || strcmp(cmd, "copy-channels") == 0 ||
+	    strcmp(cmd, "copy-zones") == 0) {
 		size_t limit = 0;
 		uint32_t near_id = 0;
 		int fetch = 0;
 		int fetch_only = 0;
+		double lat = 999.0, lon = 999.0, radius_km = 50.0;
+		const char *grid = NULL;
+		const char *bands_s = NULL;
+		const char *rpt_mode = NULL;
 		static struct option longopts[] = {
 			{ "device", required_argument, 0, 'd' },
 			{ "backend", required_argument, 0, 'b' },
@@ -982,6 +1141,12 @@ int main(int argc, char **argv)
 			{ "country", required_argument, 0, 'C' },
 			{ "fetch", no_argument, 0, 'F' },
 			{ "fetch-only", no_argument, 0, 'O' },
+			{ "lat", required_argument, 0, 1001 },
+			{ "lon", required_argument, 0, 1002 },
+			{ "grid", required_argument, 0, 1003 },
+			{ "radius-km", required_argument, 0, 1004 },
+			{ "bands", required_argument, 0, 1005 },
+			{ "mode", required_argument, 0, 1006 },
 			{ 0, 0, 0, 0 },
 		};
 		optind = 2;
@@ -1025,6 +1190,24 @@ int main(int argc, char **argv)
 			case 'O':
 				fetch_only = 1;
 				break;
+			case 1001:
+				lat = strtod(optarg, NULL);
+				break;
+			case 1002:
+				lon = strtod(optarg, NULL);
+				break;
+			case 1003:
+				grid = optarg;
+				break;
+			case 1004:
+				radius_km = strtod(optarg, NULL);
+				break;
+			case 1005:
+				bands_s = optarg;
+				break;
+			case 1006:
+				rpt_mode = optarg;
+				break;
 			default:
 				usage(argv[0]);
 				return 2;
@@ -1047,6 +1230,9 @@ int main(int argc, char **argv)
 					       country, fetch, fetch_only);
 		if (strcmp(cmd, "import-tg") == 0)
 			return cmd_import_tg(backend_id, in_path, out_path, limit, fetch);
+		if (strcmp(cmd, "import-repeaters") == 0)
+			return cmd_import_repeaters(backend_id, out_path, fetch, limit, lat,
+						    lon, grid, radius_km, bands_s, rpt_mode);
 		if (strcmp(cmd, "copy-contacts") == 0)
 			return cmd_copy_contacts(backend_id, in_path, out_path);
 		if (strcmp(cmd, "copy-channels") == 0)

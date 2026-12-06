@@ -1,7 +1,10 @@
 #include "app.h"
 #include "table.h"
 
+#include "cps_repeaters.h"
+
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *mod_name(AppState *st, int m)
@@ -980,6 +983,357 @@ static void channel_list_enable_drop(GtkWidget *list, AppState *st)
 	gtk_widget_add_controller(list, GTK_EVENT_CONTROLLER(target));
 }
 
+typedef struct {
+	AppState *st;
+	GtkWindow *win;
+	GtkEntry *lat;
+	GtkEntry *lon;
+	GtkEntry *grid;
+	GtkSpinButton *radius;
+	GtkCheckButton *band_2m;
+	GtkCheckButton *band_70cm;
+	GtkCheckButton *band_125;
+	GtkCheckButton *band_6m;
+	GtkCheckButton *band_gmrs;
+	GtkCheckButton *mode_fm;
+	GtkCheckButton *mode_dmr;
+	GtkCheckButton *fetch;
+	GtkListBox *results;
+	GtkLabel *status;
+	struct cps_repeater_db near;
+} RptImportCtx;
+
+static void rpt_import_free(RptImportCtx *ctx)
+{
+	if (!ctx)
+		return;
+	cps_rpt_free(&ctx->near);
+	g_free(ctx);
+}
+
+static void on_rpt_win_destroy(GtkWidget *w, gpointer data)
+{
+	(void)w;
+	rpt_import_free(data);
+}
+
+static uint32_t rpt_bands_from_ui(RptImportCtx *ctx)
+{
+	uint32_t bands = 0;
+	if (gtk_check_button_get_active(ctx->band_2m))
+		bands |= CPS_RPT_BAND_2M;
+	if (gtk_check_button_get_active(ctx->band_70cm))
+		bands |= CPS_RPT_BAND_70CM;
+	if (gtk_check_button_get_active(ctx->band_125))
+		bands |= CPS_RPT_BAND_125CM;
+	if (gtk_check_button_get_active(ctx->band_6m))
+		bands |= CPS_RPT_BAND_6M;
+	if (gtk_check_button_get_active(ctx->band_gmrs))
+		bands |= CPS_RPT_BAND_GMRS;
+	return bands ? bands : (CPS_RPT_BAND_2M | CPS_RPT_BAND_70CM);
+}
+
+static uint32_t rpt_modes_from_ui(RptImportCtx *ctx)
+{
+	uint32_t modes = 0;
+	if (gtk_check_button_get_active(ctx->mode_fm))
+		modes |= CPS_RPT_MODE_FM;
+	if (gtk_check_button_get_active(ctx->mode_dmr))
+		modes |= CPS_RPT_MODE_DMR;
+	return modes ? modes : CPS_RPT_MODE_ALL;
+}
+
+static void rpt_clear_results(RptImportCtx *ctx)
+{
+	GtkWidget *child;
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(ctx->results))) != NULL)
+		gtk_list_box_remove(ctx->results, child);
+	cps_rpt_free(&ctx->near);
+	cps_rpt_init(&ctx->near);
+}
+
+static void on_rpt_search(GtkButton *btn, gpointer data)
+{
+	RptImportCtx *ctx = data;
+	char cache[512];
+	const char *grid, *lat_s, *lon_s;
+	double lat = 0, lon = 0;
+	struct cps_repeater_db all;
+	struct cps_repeater_query q;
+	size_t i;
+	int force;
+	(void)btn;
+
+	grid = gtk_editable_get_text(GTK_EDITABLE(ctx->grid));
+	lat_s = gtk_editable_get_text(GTK_EDITABLE(ctx->lat));
+	lon_s = gtk_editable_get_text(GTK_EDITABLE(ctx->lon));
+	if (grid && grid[0]) {
+		if (cps_rpt_grid_to_latlon(grid, &lat, &lon) != 0) {
+			gtk_label_set_text(ctx->status, "Invalid Maidenhead grid.");
+			return;
+		}
+	} else {
+		lat = g_ascii_strtod(lat_s ? lat_s : "", NULL);
+		lon = g_ascii_strtod(lon_s ? lon_s : "", NULL);
+		if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+			gtk_label_set_text(ctx->status, "Enter lat/lon or a grid square.");
+			return;
+		}
+	}
+
+	force = gtk_check_button_get_active(ctx->fetch);
+	gtk_label_set_text(ctx->status, force ? "Downloading Hearham list…"
+					      : "Loading repeater cache…");
+	while (g_main_context_pending(NULL))
+		g_main_context_iteration(NULL, FALSE);
+
+	if (cps_rpt_ensure(cache, sizeof(cache), force, -1, NULL, NULL) != 0) {
+		gtk_label_set_text(ctx->status, "Could not download Hearham repeater list.");
+		return;
+	}
+
+	cps_rpt_init(&all);
+	if (cps_rpt_load_json(&all, cache) != 0) {
+		gtk_label_set_text(ctx->status, "Could not parse repeater cache.");
+		return;
+	}
+
+	memset(&q, 0, sizeof(q));
+	q.lat = lat;
+	q.lon = lon;
+	q.radius_km = gtk_spin_button_get_value(ctx->radius);
+	q.bands = rpt_bands_from_ui(ctx);
+	q.modes = rpt_modes_from_ui(ctx);
+	q.operational_only = 1;
+	if (ctx->st->session && ctx->st->session->backend) {
+		uint32_t cap = ctx->st->session->backend->capabilities;
+		if (!(cap & CPS_CAP_CHANNELS_DMR))
+			q.modes &= ~CPS_RPT_MODE_DMR;
+		if (!(cap & CPS_CAP_CHANNELS_ANALOG))
+			q.modes &= ~CPS_RPT_MODE_FM;
+		if (!q.modes)
+			q.modes = CPS_RPT_MODE_ALL;
+	}
+
+	rpt_clear_results(ctx);
+	if (cps_rpt_filter(&all, &ctx->near, &q) != 0) {
+		cps_rpt_free(&all);
+		gtk_label_set_text(ctx->status, "Filter failed.");
+		return;
+	}
+	cps_rpt_free(&all);
+
+	for (i = 0; i < ctx->near.count; i++) {
+		struct cps_repeater *r = &ctx->near.items[i];
+		GtkWidget *row, *check;
+		char label[160];
+		char tone[24];
+
+		if (r->tx_tone)
+			snprintf(tone, sizeof(tone), "T%u.%u", r->tx_tone / 10,
+				 r->tx_tone % 10);
+		else if (r->is_dmr)
+			snprintf(tone, sizeof(tone), "CC%u", r->color_code);
+		else
+			snprintf(tone, sizeof(tone), "CSQ");
+
+		snprintf(label, sizeof(label), "%.1f km  %s  %.4f  %s  %s  %s",
+			 r->dist_km, r->callsign, r->rx_hz / 1e6, tone,
+			 r->mode[0] ? r->mode : "?", r->city[0] ? r->city : "");
+		check = gtk_check_button_new_with_label(label);
+		gtk_check_button_set_active(GTK_CHECK_BUTTON(check), TRUE);
+		g_object_set_data(G_OBJECT(check), "rpt-index", GINT_TO_POINTER((int)i));
+		row = gtk_list_box_row_new();
+		gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), check);
+		gtk_list_box_append(ctx->results, row);
+	}
+
+	{
+		char msg[96];
+		snprintf(msg, sizeof(msg),
+			 "%zu repeater%s within %.0f km (data from Hearham.com)",
+			 ctx->near.count, ctx->near.count == 1 ? "" : "s", q.radius_km);
+		gtk_label_set_text(ctx->status, msg);
+	}
+}
+
+static void on_rpt_add_selected(GtkButton *btn, gpointer data)
+{
+	RptImportCtx *ctx = data;
+	GtkWidget *child;
+	struct cps_repeater *sel = NULL;
+	size_t nsel = 0, cap = 0, skipped = 0;
+	int imported;
+	(void)btn;
+
+	if (!ctx->st->session || !ctx->st->session->backend ||
+	    !ctx->st->session->backend->put_channel) {
+		gtk_label_set_text(ctx->status, "No editable codeplug open.");
+		return;
+	}
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(ctx->results)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		GtkWidget *check;
+		int idx;
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		check = gtk_list_box_row_get_child(GTK_LIST_BOX_ROW(child));
+		if (!GTK_IS_CHECK_BUTTON(check) ||
+		    !gtk_check_button_get_active(GTK_CHECK_BUTTON(check)))
+			continue;
+		idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(check), "rpt-index"));
+		if (idx < 0 || (size_t)idx >= ctx->near.count)
+			continue;
+		if (nsel + 1 > cap) {
+			size_t ncap = cap ? cap * 2 : 64;
+			struct cps_repeater *n =
+				realloc(sel, ncap * sizeof(*sel));
+			if (!n)
+				break;
+			sel = n;
+			cap = ncap;
+		}
+		sel[nsel++] = ctx->near.items[idx];
+	}
+
+	if (nsel == 0) {
+		gtk_label_set_text(ctx->status, "Select at least one repeater.");
+		free(sel);
+		return;
+	}
+
+	imported = cps_rpt_import_channels(ctx->st->session, sel, nsel, &skipped);
+	free(sel);
+	if (imported < 0) {
+		gtk_label_set_text(ctx->status, "Import failed.");
+		return;
+	}
+	cps_gtk_set_dirty(ctx->st, 1);
+	cps_gtk_channels_reload(ctx->st);
+	cps_gtk_set_status(ctx->st, "Imported %d repeaters (%zu skipped)", imported,
+			   skipped);
+	cps_gtk_toast(ctx->st, "Repeaters imported");
+	gtk_window_destroy(ctx->win);
+}
+
+static void on_import_repeaters(GtkButton *btn, gpointer data)
+{
+	AppState *st = data;
+	RptImportCtx *ctx;
+	GtkWidget *win, *box, *grid, *scroll, *btn_row, *search, *add;
+	GtkWidget *bands, *modes;
+	uint32_t cap;
+	(void)btn;
+
+	if (!st->session || !st->session->backend || !st->session->backend->put_channel)
+		return;
+
+	ctx = g_new0(RptImportCtx, 1);
+	ctx->st = st;
+	cps_rpt_init(&ctx->near);
+
+	win = gtk_window_new();
+	ctx->win = GTK_WINDOW(win);
+	gtk_window_set_title(GTK_WINDOW(win), "Import nearby repeaters");
+	gtk_window_set_transient_for(GTK_WINDOW(win), GTK_WINDOW(st->win));
+	gtk_window_set_modal(GTK_WINDOW(win), TRUE);
+	gtk_window_set_default_size(GTK_WINDOW(win), 720, 560);
+	g_signal_connect(win, "destroy", G_CALLBACK(on_rpt_win_destroy), ctx);
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	gtk_widget_set_margin_top(box, 12);
+	gtk_widget_set_margin_bottom(box, 12);
+	gtk_widget_set_margin_start(box, 12);
+	gtk_widget_set_margin_end(box, 12);
+	gtk_window_set_child(GTK_WINDOW(win), box);
+
+	gtk_box_append(GTK_BOX(box),
+		       gtk_label_new("Search Hearham.com by location, then add selected "
+				     "repeaters as channels."));
+
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+	gtk_box_append(GTK_BOX(box), grid);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Latitude"), 0, 0, 1, 1);
+	ctx->lat = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(ctx->lat, "42.3");
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->lat), 1, 0, 1, 1);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Longitude"), 2, 0, 1, 1);
+	ctx->lon = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(ctx->lon, "-122.8");
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->lon), 3, 0, 1, 1);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("or grid"), 0, 1, 1, 1);
+	ctx->grid = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_placeholder_text(ctx->grid, "CN82");
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->grid), 1, 1, 1, 1);
+
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Radius km"), 2, 1, 1, 1);
+	ctx->radius = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(1, 500, 1));
+	gtk_spin_button_set_value(ctx->radius, 50);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->radius), 3, 1, 1, 1);
+
+	bands = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	ctx->band_2m = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("2m"));
+	ctx->band_70cm = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("70cm"));
+	ctx->band_125 = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("1.25m"));
+	ctx->band_6m = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("6m"));
+	ctx->band_gmrs = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("GMRS"));
+	gtk_check_button_set_active(ctx->band_2m, TRUE);
+	gtk_check_button_set_active(ctx->band_70cm, TRUE);
+	gtk_box_append(GTK_BOX(bands), GTK_WIDGET(ctx->band_2m));
+	gtk_box_append(GTK_BOX(bands), GTK_WIDGET(ctx->band_70cm));
+	gtk_box_append(GTK_BOX(bands), GTK_WIDGET(ctx->band_125));
+	gtk_box_append(GTK_BOX(bands), GTK_WIDGET(ctx->band_6m));
+	gtk_box_append(GTK_BOX(bands), GTK_WIDGET(ctx->band_gmrs));
+	gtk_box_append(GTK_BOX(box), bands);
+
+	modes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	ctx->mode_fm = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("FM / analog"));
+	ctx->mode_dmr = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("DMR"));
+	gtk_check_button_set_active(ctx->mode_fm, TRUE);
+	cap = st->session->backend->capabilities;
+	gtk_check_button_set_active(ctx->mode_dmr, (cap & CPS_CAP_CHANNELS_DMR) != 0);
+	gtk_widget_set_sensitive(GTK_WIDGET(ctx->mode_dmr),
+				 (cap & CPS_CAP_CHANNELS_DMR) != 0);
+	gtk_box_append(GTK_BOX(modes), GTK_WIDGET(ctx->mode_fm));
+	gtk_box_append(GTK_BOX(modes), GTK_WIDGET(ctx->mode_dmr));
+	ctx->fetch = GTK_CHECK_BUTTON(
+		gtk_check_button_new_with_label("Refresh Hearham cache"));
+	gtk_box_append(GTK_BOX(modes), GTK_WIDGET(ctx->fetch));
+	gtk_box_append(GTK_BOX(box), modes);
+
+	btn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	search = gtk_button_new_with_label("Search");
+	gtk_widget_add_css_class(search, "suggested-action");
+	g_signal_connect(search, "clicked", G_CALLBACK(on_rpt_search), ctx);
+	add = gtk_button_new_with_label("Add selected");
+	g_signal_connect(add, "clicked", G_CALLBACK(on_rpt_add_selected), ctx);
+	gtk_box_append(GTK_BOX(btn_row), search);
+	gtk_box_append(GTK_BOX(btn_row), add);
+	gtk_box_append(GTK_BOX(box), btn_row);
+
+	ctx->status = GTK_LABEL(gtk_label_new(
+		"Enter a location and click Search. Repeater data from Hearham.com."));
+	gtk_label_set_wrap(ctx->status, TRUE);
+	gtk_widget_set_halign(GTK_WIDGET(ctx->status), GTK_ALIGN_START);
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(ctx->status));
+
+	scroll = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(scroll, TRUE);
+	ctx->results = GTK_LIST_BOX(gtk_list_box_new());
+	gtk_list_box_set_selection_mode(ctx->results, GTK_SELECTION_NONE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll),
+				      GTK_WIDGET(ctx->results));
+	gtk_box_append(GTK_BOX(box), scroll);
+
+	gtk_window_present(GTK_WINDOW(win));
+}
+
 static void on_add_channel(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
@@ -1100,6 +1454,11 @@ void cps_gtk_channels_reload(AppState *st)
 	gtk_widget_add_css_class(add, "suggested-action");
 	g_signal_connect(add, "clicked", G_CALLBACK(on_add_channel), st);
 	gtk_box_append(GTK_BOX(toolbar), add);
+	if (st->session->backend->put_channel) {
+		GtkWidget *imp = gtk_button_new_with_label("Import repeaters…");
+		g_signal_connect(imp, "clicked", G_CALLBACK(on_import_repeaters), st);
+		gtk_box_append(GTK_BOX(toolbar), imp);
+	}
 	{
 		GtkWidget *up = gtk_button_new_with_label("Move up");
 		GtkWidget *down = gtk_button_new_with_label("Move down");
