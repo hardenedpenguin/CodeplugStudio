@@ -11,7 +11,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | DM-32UV backend (`.d32cp`) + OpenGD77/OpenUV380 — unpushed |
+| Last milestone | OpenGD77, DM-32UV, BTECH-via-AnyTone — unpushed (CodeRabbit before push) |
 
 ## Done
 
@@ -50,11 +50,12 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - [x] **Radioddity GD-77 / RD-5R** — HID (15a2:0073) program mode, `.rdcp` dump/restore, channel list/get/put
 - [x] **OpenGD77 / OpenUV380** — USB serial (1fc9:0094), `.ogdcp` dump/restore, channel list/get/put (both layouts)
 - [x] **Baofeng DM-32UV** — serial (067b:23a3), address-map discovery, `.d32cp` dump/restore, channel list/get/put
+- [x] **BTECH DMR-6X2UV / PRO** — Identify aliases `D6X2UV`/`D6X2UV2` map onto AnyTone D878UV/D878UV2 regions
 
 ## Next (in order)
 
 1. [ ] Radioddity / OpenGD77 / DM-32UV zones / contacts / scan / RX groups
-2. [ ] BTECH DMR-6X2UV (AnyTone-derived model map)
+2. [ ] Dedicated D868UV / DMR-6X2UV schema (vs D878UV fallback)
 3. [ ] TYT menu / button settings blocks
 4. [ ] Master-detail for contacts / scan / RX groups / radio IDs
 5. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
@@ -75,7 +76,7 @@ Living notes for agents and humans. **Update this file when milestones land.**
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)
-- GD-73 / BTECH DMR-6X2UV backends (see Next)
+- GD-73 backend; dedicated DMR-6X2UV schema (see Next)
 - Radioddity / OpenGD77 / DM-32UV zones/contacts/scan/RX-group editors
 
 ## How to verify right now

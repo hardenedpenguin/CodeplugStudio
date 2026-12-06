@@ -56,6 +56,15 @@ static const char *canonical_model(const char *model)
      * to the D578UV/III map with a warning at the call site. */
     if (model_eq(model, "D578UV2") || model_eq(model, "D578UVII"))
         return "D578UV";
+    /*
+     * BTECH DMR-6X2UV family is D868UV-derived (same AnyTone GD32 CPS link).
+     * Use D878UV / D878UV2 memory maps for dump/restore + channel editing until
+     * a dedicated schema lands.
+     */
+    if (model_eq(model, "D6X2UV"))
+        return "D878UV";
+    if (model_eq(model, "D6X2UV2"))
+        return "D878UV2";
     return model;
 }
 

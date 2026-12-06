@@ -1323,7 +1323,7 @@ static int at_put_optional_json(struct cps_session *s, const char *json)
 
 const struct cps_backend cps_backend_anytone = {
 	.id = "anytone",
-	.display_name = "Anytone D878UV / D878UV II / D578UV",
+	.display_name = "Anytone / BTECH (D878UV, D578UV, DMR-6X2UV)",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
 			CPS_CAP_RADIO_IDS | CPS_CAP_RX_GROUPS | CPS_CAP_APRS,
