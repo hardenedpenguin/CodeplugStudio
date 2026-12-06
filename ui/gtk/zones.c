@@ -708,6 +708,41 @@ static void on_zone_move_down(GtkButton *btn, gpointer data)
 	on_move_zone(data, 1);
 }
 
+static void on_delete_zone(GtkButton *btn, gpointer data)
+{
+	AppState *st = data;
+	GtkListBox *list;
+	GtkListBoxRow *row;
+	struct cps_zone *cur;
+	struct cps_zone z;
+	int num;
+	(void)btn;
+
+	if (!st->session || !st->session->backend || !st->session->backend->put_zone)
+		return;
+	list = g_object_get_data(G_OBJECT(st->zones_host), "zone-list");
+	if (!list)
+		return;
+	row = selected_zone_row(list);
+	if (!row)
+		return;
+	cur = g_object_get_data(G_OBJECT(row), "zone");
+	if (!cur)
+		return;
+	num = cur->number;
+	memset(&z, 0, sizeof(z));
+	z.number = num;
+	/* Empty name + no members clears the slot for backends that keep fixed banks. */
+	if (st->session->backend->put_zone(st->session, &z) != 0) {
+		cps_gtk_toast(st, "Failed to delete zone");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_zones_reload(st);
+	cps_gtk_set_status(st, "Deleted zone %03d", num);
+	cps_gtk_toast(st, "Zone deleted");
+}
+
 static void on_add_zone(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
@@ -786,10 +821,15 @@ void cps_gtk_zones_reload(AppState *st)
 	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_margin_bottom(toolbar, 8);
 	if (st->session->backend->put_zone) {
+		GtkWidget *del;
 		add = gtk_button_new_with_label("Add zone");
 		gtk_widget_add_css_class(add, "suggested-action");
 		g_signal_connect(add, "clicked", G_CALLBACK(on_add_zone), st);
 		gtk_box_append(GTK_BOX(toolbar), add);
+		del = gtk_button_new_with_label("Delete");
+		gtk_widget_add_css_class(del, "destructive-action");
+		g_signal_connect(del, "clicked", G_CALLBACK(on_delete_zone), st);
+		gtk_box_append(GTK_BOX(toolbar), del);
 	}
 	{
 		GtkWidget *up = gtk_button_new_with_label("Move up");

@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | OpenRTX .orxcp multi-mem, FS transfer, zone/channel/contact grow |
+| Last milestone | OpenRTX grow/rebuild + zone delete UI |
 
 ## Done
 
@@ -76,10 +76,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **OpenRTX backend (scaffold)** — rtxlink SLIP/CAT/FMP/DAT; `.rtxc` OBCF channels/contacts/zones; mem0 dump/flash; STM32 VCP probe
 - [x] **OpenRTX multi-mem + FS + zone rebuild** — `.orxcp` archive of all NVM dumps; FMP list/read/write for `.rtxc` paths; zone put grows/shrinks membership and can append a bank
 - [x] **OpenRTX channel/contact slot append** — `put_channel` / `put_contact` grow OBCF tables when writing past current counts
+- [x] **Zone delete** — toolbar Delete clears selected zone slot (OpenRTX also shrinks when clearing the last bank)
 
 ## Next (in order)
 
-1. [ ] OpenRTX scan-list / RX-group editors (OBCF has indices on channels only today)
+1. [ ] Admit criterion editing on channels (currently preserved on save)
 
 ## Radio roadmap notes
 
@@ -98,7 +99,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - Bitfield / unit-aware optional widgets beyond enum labels
 - GPS roaming zone specialized map UI (generic bank fields today)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
-- Zone insert/reorder/delete slot management (add + edit membership only)
+- Zone drag-reorder (Move up/down + Add/Delete cover slot management)
 - Admit criterion editing on channels (preserved on save)
 - OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
 

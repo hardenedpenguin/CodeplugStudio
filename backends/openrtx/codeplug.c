@@ -447,6 +447,13 @@ int orx_put_zone(struct orx_image *img, const struct cps_zone *in)
 	if (target > (int)bk)
 		return -1;
 	new_bk = (target == (int)bk) ? (uint16_t)(bk + 1) : bk;
+	/* Deleting the last bank (empty name + no members) shrinks b_count. */
+	if (bk > 0 && target == (int)bk - 1 && nch_in == 0 &&
+	    (!in->name[0]) && target >= 0) {
+		new_bk = (uint16_t)(bk - 1);
+		/* Rebuild without the last bank. */
+		target = -1;
+	}
 
 	offsets = calloc(new_bk ? new_bk : 1, sizeof(uint32_t));
 	if (!offsets)
@@ -478,6 +485,8 @@ int orx_put_zone(struct orx_image *img, const struct cps_zone *in)
 		need = 34 + (size_t)nch * 2;
 		banks_bytes += need;
 	}
+	if (new_bk == 0)
+		banks_bytes = 0;
 
 	bank_blob = calloc(1, banks_bytes ? banks_bytes : 1);
 	if (!bank_blob) {
