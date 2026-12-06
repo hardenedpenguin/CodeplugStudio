@@ -1,3 +1,5 @@
+#define _DEFAULT_SOURCE
+
 #include "debuglink.h"
 
 #include "cps_serial.h"
@@ -6,7 +8,30 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <time.h>
 #include <sys/select.h>
+
+static long ms_until(const struct timespec *deadline)
+{
+	struct timespec now;
+	long ms;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	ms = (deadline->tv_sec - now.tv_sec) * 1000L +
+	     (deadline->tv_nsec - now.tv_nsec) / 1000000L;
+	return ms;
+}
+
+static void deadline_from_now(struct timespec *deadline, int timeout_ms)
+{
+	clock_gettime(CLOCK_MONOTONIC, deadline);
+	deadline->tv_sec += timeout_ms / 1000;
+	deadline->tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+	if (deadline->tv_nsec >= 1000000000L) {
+		deadline->tv_sec += 1;
+		deadline->tv_nsec -= 1000000000L;
+	}
+}
 
 static uint16_t crc16_ccitt(const uint8_t *data, size_t n)
 {
@@ -157,7 +182,10 @@ int rf_dl_request(struct rf_debuglink *dl, uint8_t cmd, const uint8_t *payload,
 		uint8_t rcmd, rseq;
 		uint8_t pdata[1024 + 1];
 		size_t plen = 0;
-		long deadline_left = timeout_ms > 0 ? timeout_ms : 2000;
+		struct timespec deadline;
+		int per_try_ms = timeout_ms > 0 ? timeout_ms : 2000;
+
+		deadline_from_now(&deadline, per_try_ms);
 
 		dl->seq = (uint8_t)((dl->seq + 1) & 0xff);
 		body[0] = cmd;
@@ -176,10 +204,12 @@ int rf_dl_request(struct rf_debuglink *dl, uint8_t cmd, const uint8_t *payload,
 		if (cps_serial_write_all(dl->fd, frame, 4 + body_len) != 0)
 			return -1;
 
-		while (deadline_left > 0) {
+		for (;;) {
 			int r;
-			int slice = deadline_left > 50 ? 50 : (int)deadline_left;
+			long left;
+			int slice;
 
+			/* Drain anything already buffered before waiting. */
 			r = take_frame(dl, &rcmd, &rseq, pdata, sizeof(pdata),
 				       &plen);
 			if (r == 0) {
@@ -204,10 +234,14 @@ int rf_dl_request(struct rf_debuglink *dl, uint8_t cmd, const uint8_t *payload,
 				}
 				return 0;
 			}
+
+			left = ms_until(&deadline);
+			if (left <= 0)
+				break;
+			slice = left > 50 ? 50 : (int)left;
 			r = feed(dl, slice);
 			if (r < 0)
 				break;
-			deadline_left -= slice;
 		}
 	}
 	return -1;

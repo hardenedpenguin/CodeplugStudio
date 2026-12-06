@@ -276,6 +276,7 @@ static int write_segments(struct ogd_dev *dev, const struct ogd_image *img,
 static int rf_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 {
 	struct rf_priv *priv = rf_priv(s);
+	enum ogd_layout layout;
 	int fast;
 
 	if (!priv || priv->dev.fd < 0)
@@ -287,14 +288,15 @@ static int rf_read_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 			priv->dev.info.radio_type);
 		return -1;
 	}
-	ogd_model_set_from_type(&priv->image, priv->dev.info.radio_type);
-	snprintf(priv->image.model_name, sizeof(priv->image.model_name),
-		 "RadioFoundry %s",
-		 ogd_radio_type_name(priv->dev.info.radio_type));
+	layout = ogd_layout_from_type(priv->dev.info.radio_type);
 
-	/* Prefer cps-fast (debug-link CODEPLUG); fall back to open-firmware CPS. */
-	if (rf_cps_fast_probe(priv->dev.fd) == 0) {
-		fast = rf_cps_fast_read(priv->dev.fd, &priv->image, cb, ud);
+	/*
+	 * Do not mutate priv->image metadata until a read succeeds — a failed
+	 * attempt must not leave old buffers labeled as the connected radio.
+	 */
+	if (rf_cps_fast_probe(priv->dev.fd, layout) == 0) {
+		fast = rf_cps_fast_read(priv->dev.fd, &priv->image,
+					priv->dev.info.radio_type, cb, ud);
 		if (fast == 0)
 			return 0;
 		fprintf(stderr,
@@ -325,12 +327,14 @@ static int rf_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 		return -1;
 	}
 
-	if (rf_cps_fast_probe(priv->dev.fd) == 0) {
+	if (rf_cps_fast_probe(priv->dev.fd, radio_layout) == 0) {
 		fast = rf_cps_fast_write(priv->dev.fd, &priv->image, cb, ud);
 		if (fast == 0)
 			return 0; /* cps-fast reloads the image; no save-reboot */
 		fprintf(stderr,
 			"radiofoundry: cps-fast write failed; trying open-firmware CPS\n");
+		/* Wait out a staged commit before openfw touches the same image. */
+		(void)rf_cps_fast_quiesce(priv->dev.fd);
 	}
 	return write_segments(&priv->dev, &priv->image, cb, ud);
 }

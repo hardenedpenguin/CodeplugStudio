@@ -4,6 +4,7 @@
 
 #include "debuglink.h"
 #include "lz4_block.h"
+#include "protocol.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,8 +39,10 @@ enum {
 };
 
 enum {
-	ST_DONE = 4,
+	ST_IDLE = 0,
 	ST_COMMITTING = 3,
+	ST_DONE = 4,
+	ST_FAILED = 5,
 };
 
 /* qdmr UV380 / RadioFoundry openfw image regions (cps_client REGIONS["qdmr"]). */
@@ -171,6 +174,15 @@ static int region_covers_block(uint32_t addr)
 	return 0;
 }
 
+static long elapsed_ms(const struct timespec *t0)
+{
+	struct timespec t1;
+
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	return (t1.tv_sec - t0->tv_sec) * 1000L +
+	       (t1.tv_nsec - t0->tv_nsec) / 1000000L;
+}
+
 static int cp_ok(struct rf_debuglink *dl, uint8_t op, const uint8_t *req,
 		 size_t req_len, uint8_t *out, size_t out_cap, size_t *out_len,
 		 int timeout_ms)
@@ -178,7 +190,7 @@ static int cp_ok(struct rf_debuglink *dl, uint8_t op, const uint8_t *req,
 	uint8_t payload[65];
 	uint8_t st;
 	long end_ms = timeout_ms > 0 ? timeout_ms : 2000;
-	struct timespec ts0, ts1;
+	struct timespec ts0;
 
 	if (req_len > 64)
 		return -1;
@@ -188,19 +200,20 @@ static int cp_ok(struct rf_debuglink *dl, uint8_t op, const uint8_t *req,
 
 	clock_gettime(CLOCK_MONOTONIC, &ts0);
 	for (;;) {
-		long elapsed;
-		int left;
+		long left = end_ms - elapsed_ms(&ts0);
+		int wait;
 
+		if (left <= 0)
+			return -1;
+		/* Cap each request wait; remaining budget covers BUSY retries. */
+		wait = left > 2000 ? 2000 : (int)left;
 		if (rf_dl_request(dl, RF_CMD, payload, 1 + req_len, &st, out,
-				  out_cap, out_len, 500) != 0)
+				  out_cap, out_len, wait) != 0)
 			return -1;
 		if (st == RF_DL_ST_OK)
 			return 0;
 		if (st == RF_DL_ST_BUSY) {
-			clock_gettime(CLOCK_MONOTONIC, &ts1);
-			elapsed = (ts1.tv_sec - ts0.tv_sec) * 1000 +
-				  (ts1.tv_nsec - ts0.tv_nsec) / 1000000;
-			left = (int)(end_ms - elapsed);
+			left = end_ms - elapsed_ms(&ts0);
 			if (left <= 0)
 				return -1;
 			usleep(20000);
@@ -237,7 +250,7 @@ static int parse_info(const uint8_t *d, size_t n, struct rf_fast_info *info)
 	return 0;
 }
 
-int rf_cps_fast_probe(int fd)
+int rf_cps_fast_probe(int fd, enum ogd_layout layout)
 {
 	struct rf_debuglink dl;
 	uint8_t out[64];
@@ -245,7 +258,8 @@ int rf_cps_fast_probe(int fd)
 	struct rf_fast_info info;
 	int rc;
 
-	if (fd < 0)
+	/* Host regions are the UV380 openfw map only. */
+	if (fd < 0 || layout != OGD_LAYOUT_UV380)
 		return 1;
 	rf_dl_init(&dl, fd);
 	rf_dl_flush(&dl);
@@ -254,6 +268,48 @@ int rf_cps_fast_probe(int fd)
 	if (rc != 0)
 		return 1;
 	return parse_info(out, out_len, &info) == 0 ? 0 : 1;
+}
+
+int rf_cps_fast_quiesce(int fd)
+{
+	struct rf_debuglink dl;
+	size_t out_len = 0;
+	int rc;
+	int saw_commit = 0;
+
+	if (fd < 0)
+		return -1;
+	rf_dl_init(&dl, fd);
+	rf_dl_flush(&dl);
+
+	/* ABORT is ignored/busy while a commit runs; safe either way. */
+	(void)cp_ok(&dl, OP_ABORT, NULL, 0, NULL, 0, &out_len, 1000);
+
+	for (int i = 0; i < 600; i++) {
+		uint8_t stbuf[8];
+		size_t stlen = 0;
+		uint8_t state;
+
+		rc = cp_ok(&dl, OP_STATUS, NULL, 0, stbuf, sizeof(stbuf), &stlen,
+			   2000);
+		if (rc != 0)
+			return rc > 0 ? 0 : -1; /* unavailable: nothing to wait on */
+		if (stlen < 1)
+			return -1;
+		state = stbuf[0];
+		if (state == ST_COMMITTING) {
+			saw_commit = 1;
+			usleep(20000);
+			continue;
+		}
+		/* idle / done / failed — safe for openfw. Also accept a quiet
+		 * non-commit state after ABORT when we never saw committing. */
+		if (state == ST_IDLE || state == ST_DONE || state == ST_FAILED ||
+		    !saw_commit)
+			return 0;
+		usleep(20000);
+	}
+	return -1;
 }
 
 static int read_sums(struct rf_debuglink *dl, const struct rf_fast_info *info,
@@ -411,7 +467,8 @@ static int write_one_block(struct rf_debuglink *dl, const struct rf_fast_info *i
 	return rc == 0 ? 0 : -1;
 }
 
-int rf_cps_fast_read(int fd, struct ogd_image *img, cps_progress_fn cb, void *ud)
+int rf_cps_fast_read(int fd, struct ogd_image *img, uint32_t radio_type,
+		     cps_progress_fn cb, void *ud)
 {
 	struct rf_debuglink dl;
 	struct rf_fast_info info;
@@ -426,6 +483,8 @@ int rf_cps_fast_read(int fd, struct ogd_image *img, cps_progress_fn cb, void *ud
 
 	if (fd < 0 || !img)
 		return -1;
+	if (ogd_layout_from_type(radio_type) != OGD_LAYOUT_UV380)
+		return 1;
 
 	rf_dl_init(&dl, fd);
 	rf_dl_flush(&dl);
@@ -442,10 +501,9 @@ int rf_cps_fast_read(int fd, struct ogd_image *img, cps_progress_fn cb, void *ud
 		return -1;
 
 	ogd_image_init(&tmp);
-	tmp.layout = OGD_LAYOUT_UV380;
-	tmp.radio_type = img->radio_type ? img->radio_type : 8; /* MD-UV380-ish */
-	snprintf(tmp.model_name, sizeof(tmp.model_name), "%s",
-		 img->model_name[0] ? img->model_name : "RadioFoundry");
+	ogd_model_set_from_type(&tmp, radio_type);
+	snprintf(tmp.model_name, sizeof(tmp.model_name), "RadioFoundry %s",
+		 ogd_radio_type_name(radio_type));
 	if (ogd_image_alloc(&tmp) != 0)
 		return -1;
 
@@ -487,6 +545,8 @@ int rf_cps_fast_write(int fd, const struct ogd_image *img, cps_progress_fn cb,
 
 	if (fd < 0 || !img || !img->have)
 		return -1;
+	if (img->layout != OGD_LAYOUT_UV380)
+		return 1;
 
 	rf_dl_init(&dl, fd);
 	rf_dl_flush(&dl);
