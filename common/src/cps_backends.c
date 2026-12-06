@@ -14,6 +14,7 @@ extern const struct cps_backend cps_backend_radioddity;
 extern const struct cps_backend cps_backend_opengd77;
 extern const struct cps_backend cps_backend_dm32uv;
 extern const struct cps_backend cps_backend_gd73;
+extern const struct cps_backend cps_backend_dr1801uv;
 
 static const struct cps_backend *const g_backends[] = {
 	&cps_backend_anytone,
@@ -23,6 +24,7 @@ static const struct cps_backend *const g_backends[] = {
 	&cps_backend_opengd77,
 	&cps_backend_dm32uv,
 	&cps_backend_gd73,
+	&cps_backend_dr1801uv,
 	NULL,
 };
 

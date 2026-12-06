@@ -49,8 +49,13 @@ GD73_SRCS = backends/gd73/backend.c \
 	backends/gd73/image.c \
 	backends/gd73/codeplug.c \
 	backends/gd73/util.c
+DR1801UV_SRCS = backends/dr1801uv/backend.c \
+	backends/dr1801uv/protocol.c \
+	backends/dr1801uv/image.c \
+	backends/dr1801uv/codeplug.c \
+	backends/dr1801uv/util.c
 BACKEND_SRCS = $(ANYTONE_SRCS) $(NICFW_SRCS) $(TYT_SRCS) $(RADIODDITY_SRCS) \
-	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS)
+	$(OPENGD77_SRCS) $(DM32UV_SRCS) $(GD73_SRCS) $(DR1801UV_SRCS)
 CLI_SRCS = ui/cli/main.c
 GTK_SRCS = ui/gtk/main.c ui/gtk/table.c ui/gtk/channels.c ui/gtk/settings.c \
 	ui/gtk/bands.c ui/gtk/contacts.c ui/gtk/zones.c ui/gtk/radio_ids.c \
@@ -89,6 +94,7 @@ backends/radioddity/%.o: CPPFLAGS += -Ibackends/radioddity/include
 backends/opengd77/%.o: CPPFLAGS += -Ibackends/opengd77/include
 backends/dm32uv/%.o: CPPFLAGS += -Ibackends/dm32uv/include
 backends/gd73/%.o: CPPFLAGS += -Ibackends/gd73/include
+backends/dr1801uv/%.o: CPPFLAGS += -Ibackends/dr1801uv/include
 ui/gtk/%.o: CPPFLAGS += -Iui/gtk
 
 %.o: %.c

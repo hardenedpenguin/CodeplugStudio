@@ -17,6 +17,8 @@ void cps_serial_close(int fd);
 int cps_serial_write_all(int fd, const void *buf, size_t len);
 int cps_serial_read_exact(int fd, void *buf, size_t len, int timeout_ms);
 void cps_serial_flush(int fd);
+/* Change baud on an open port (DR-1801UV read/write speed switch). */
+int cps_serial_set_baud(int fd, int baud);
 /* Toggle DTR (needed by DM-32UV to leave program mode). on=1 asserts DTR. */
 int cps_serial_set_dtr(int fd, int on);
 

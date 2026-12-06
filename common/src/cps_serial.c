@@ -166,6 +166,26 @@ void cps_serial_flush(int fd)
 		tcflush(fd, TCIOFLUSH);
 }
 
+int cps_serial_set_baud(int fd, int baud)
+{
+	struct termios tio;
+	speed_t sp;
+
+	if (fd < 0)
+		return -1;
+	sp = baud_to_flag(baud);
+	if (sp == B0)
+		return -1;
+	if (tcgetattr(fd, &tio) != 0)
+		return -1;
+	cfsetispeed(&tio, sp);
+	cfsetospeed(&tio, sp);
+	if (tcsetattr(fd, TCSANOW, &tio) != 0)
+		return -1;
+	cps_serial_flush(fd);
+	return 0;
+}
+
 int cps_serial_set_dtr(int fd, int on)
 {
 	int status;
