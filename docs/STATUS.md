@@ -65,6 +65,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 - [x] **TYT menu / button settings** — menu hang + visibility bits @`0x0020f0`, side-button actions + long-press @`0x002100`
 - [x] **TYT UV380 menu extras** — GPS, recording, zone/scan/TX-mode/call-match menu bits
+- [x] **TYT one-touch settings** — 6 slots @`0x002114` (type/action/contact/message)
 
 - [x] **Master-detail contacts / radio IDs** — list + inline Apply form (same pattern as Channels/Zones)
 - [x] **Master-detail for scan lists / RX groups** — list + dual-list membership + inline Apply
@@ -72,7 +73,6 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 ## Next (in order)
 
 1. [ ] Polish optional banks (roaming arrays) or archive old AnyTone/NicFW repos
-2. [ ] TYT one-touch settings (6 slots in button block @`0x002114`)
 
 ## Radio roadmap notes
 

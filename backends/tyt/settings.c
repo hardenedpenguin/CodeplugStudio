@@ -186,6 +186,14 @@ int tyt_settings_from_image(const struct tyt_image *img, struct cps_settings *ou
 			out->side_btn2_short = btn[0x04];
 			out->side_btn2_long = btn[0x05];
 			out->long_press_ms = (uint16_t)btn[0x11] * 250u;
+			for (int i = 0; i < CPS_TYT_ONETOUCH; i++) {
+				const uint8_t *ot = btn + 0x14 + i * 4;
+
+				out->onetouch[i].action = (uint8_t)tyt_get_bits(ot[0], 0, 4);
+				out->onetouch[i].type = (uint8_t)tyt_get_bits(ot[0], 4, 2);
+				out->onetouch[i].message = ot[1];
+				out->onetouch[i].contact = tyt_u16_le(ot + 2);
+			}
 		}
 	}
 	return 0;
@@ -400,6 +408,20 @@ int tyt_settings_to_image(struct tyt_image *img, const struct cps_settings *in)
 			if (v > 255)
 				v = 255;
 			btn[0x11] = (uint8_t)v;
+			for (int i = 0; i < CPS_TYT_ONETOUCH; i++) {
+				uint8_t *ot = btn + 0x14 + i * 4;
+				uint8_t type = in->onetouch[i].type;
+				uint8_t action = in->onetouch[i].action;
+
+				if (type > 2)
+					type = 0;
+				ot[0] = 0;
+				tyt_set_bits(&ot[0], 0, 4, action & 0x0f);
+				tyt_set_bits(&ot[0], 4, 2, type);
+				tyt_set_bits(&ot[0], 6, 2, 3); /* qdmr clear() sets these */
+				ot[1] = in->onetouch[i].message;
+				tyt_put_u16_le(ot + 2, in->onetouch[i].contact);
+			}
 		}
 	}
 	return 0;

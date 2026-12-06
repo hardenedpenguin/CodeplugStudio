@@ -184,6 +184,15 @@ struct cps_settings {
 	uint8_t side_btn2_short;
 	uint8_t side_btn2_long;
 	uint16_t long_press_ms;
+
+	/* TYT one-touch @ 0x002114 (6 × 4 bytes in button block) */
+#define CPS_TYT_ONETOUCH 6
+	struct {
+		uint8_t type; /* 0=Disabled, 1=Digital, 2=Analog */
+		uint8_t action; /* 0=Call, 1=Message, 8–11=DTMF1–4 */
+		uint8_t message; /* 0=none, else 1-based message index */
+		uint16_t contact; /* 0=none, else 1-based contact index */
+	} onetouch[CPS_TYT_ONETOUCH];
 };
 
 struct cps_band_plan {

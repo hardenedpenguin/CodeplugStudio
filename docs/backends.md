@@ -38,7 +38,7 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - MD-380/390 use a single-segment map (1000 channels/contacts); UV380 family is
   multi-bank. Official `.rdt` import/export is supported.
 - Settings include general block @`0x002040`, menu hang/visibility @`0x0020f0`,
-  and side-button actions @`0x002100` (qdmr layouts).
+  side-button actions @`0x002100`, and one-touch slots @`0x002114` (qdmr layouts).
 
 ### Radioddity GD-77 / RD-5R
 

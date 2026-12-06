@@ -107,7 +107,30 @@ typedef struct {
 	AdwComboRow *side_btn2_short;
 	AdwComboRow *side_btn2_long;
 	AdwSpinRow *long_press_ms;
+	AdwComboRow *ot_type[CPS_TYT_ONETOUCH];
+	AdwComboRow *ot_action[CPS_TYT_ONETOUCH];
+	AdwSpinRow *ot_contact[CPS_TYT_ONETOUCH];
+	AdwSpinRow *ot_message[CPS_TYT_ONETOUCH];
 } SettingsForm;
+
+/* One-touch action codes → combo index (and reverse). */
+static const uint8_t OT_ACTION_CODES[] = { 0, 1, 8, 9, 10, 11 };
+
+static guint ot_action_index(uint8_t code)
+{
+	for (guint i = 0; i < G_N_ELEMENTS(OT_ACTION_CODES); i++) {
+		if (OT_ACTION_CODES[i] == code)
+			return i;
+	}
+	return 0;
+}
+
+static uint8_t ot_action_code(guint index)
+{
+	if (index >= G_N_ELEMENTS(OT_ACTION_CODES))
+		return 0;
+	return OT_ACTION_CODES[index];
+}
 
 static const guint STEP_HZ[] = { 1250, 2500, 5000, 6250, 12500, 25000, 50000 };
 
@@ -466,6 +489,20 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 			tyt_btn_code(adw_combo_row_get_selected(form->side_btn2_long));
 	if (form->long_press_ms)
 		s.long_press_ms = (uint16_t)adw_spin_row_get_value(form->long_press_ms);
+	for (int i = 0; i < CPS_TYT_ONETOUCH; i++) {
+		if (form->ot_type[i])
+			s.onetouch[i].type =
+				(uint8_t)adw_combo_row_get_selected(form->ot_type[i]);
+		if (form->ot_action[i])
+			s.onetouch[i].action = ot_action_code(
+				adw_combo_row_get_selected(form->ot_action[i]));
+		if (form->ot_contact[i])
+			s.onetouch[i].contact =
+				(uint16_t)adw_spin_row_get_value(form->ot_contact[i]);
+		if (form->ot_message[i])
+			s.onetouch[i].message =
+				(uint8_t)adw_spin_row_get_value(form->ot_message[i]);
+	}
 	if (form->menu_hang_s)
 		s.menu_hang_s = (uint8_t)adw_spin_row_get_value(form->menu_hang_s);
 #define MENU_SW(field)                                                         \
@@ -641,6 +678,32 @@ static void build_tyt_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->long_press_ms =
 		spin_row(g, "Long-press duration (ms)",
 			 s->long_press_ms ? s->long_press_ms : 1000, 250, 63750);
+
+	g = group_new(page, "One-touch",
+		      "Six one-touch slots (assign via side-button One-touch 1–6 actions). "
+		      "Contact/message 0 = none; otherwise 1-based indices.");
+	for (int i = 0; i < CPS_TYT_ONETOUCH; i++) {
+		char title[48];
+		guint type_sel = s->onetouch[i].type <= 2 ? s->onetouch[i].type : 0;
+
+		snprintf(title, sizeof(title), "Slot %d type", i + 1);
+		form->ot_type[i] = combo_row(
+			g, title,
+			(const char *[]){ "Disabled", "Digital", "Analog", NULL },
+			type_sel);
+		snprintf(title, sizeof(title), "Slot %d action", i + 1);
+		form->ot_action[i] = combo_row(
+			g, title,
+			(const char *[]){ "Call", "Message", "DTMF 1", "DTMF 2", "DTMF 3",
+					  "DTMF 4", NULL },
+			ot_action_index(s->onetouch[i].action));
+		snprintf(title, sizeof(title), "Slot %d contact #", i + 1);
+		form->ot_contact[i] =
+			spin_row(g, title, s->onetouch[i].contact, 0, 10000);
+		snprintf(title, sizeof(title), "Slot %d message #", i + 1);
+		form->ot_message[i] =
+			spin_row(g, title, s->onetouch[i].message, 0, 255);
+	}
 
 	g = group_new(page, "Radio menu",
 		      "Hang time 0 = infinite; switches show/hide radio menu items");
