@@ -75,7 +75,7 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 ## Not covered yet
 
 - OpenRTX (SLIP/XMODEM)
-- Rich typed widgets for every optional field; roaming/array bank editors
-  (use JSON export for now)
+- Bitfield / unit-aware optional widgets (enums use label dropdowns via
+  `__meta`; roaming channel/zone banks have master-detail + dual-list)
 
 See [STATUS.md](STATUS.md) for the ordered backlog.

@@ -11,9 +11,9 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Repo | `/home/repos/CodeplugStudio` (open this as the Cursor workspace) |
 | Binary | `codeplug-studio` (local `make`) |
 | Version | `0.0.2` (`common/include/cps_version.h`) |
-| Upstream sources | `/home/repos/AnyTone`, `/home/repos/NicFW_CPS` |
+| Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | Optional roaming banks + roaming-zone dual-list membership |
+| Last milestone | Optional roaming banks, zone dual-list, enum dropdowns |
 
 ## Done
 
@@ -71,11 +71,12 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Master-detail for scan lists / RX groups** — list + dual-list membership + inline Apply
 - [x] **Optional bank editors (roaming)** — master-detail slot list for array sections (Roaming channel / Roaming zone); Apply syncs matching bitmap enable bits; huge bitmaps stay hint-only
 - [x] **Roaming zone dual-list** — name + available/members lists of roaming channels (0xff empty sentinel); packs `Roaming channel index [i]` on Apply
+- [x] **Docs cleanup** — STATUS no longer assumes local `/home/repos/AnyTone` / `NicFW_CPS` checkouts; GPS roaming zone uses the generic bank editor
+- [x] **Optional enum dropdowns** — schema decode emits enum labels + `__meta` choices; GTK uses drop-downs; encode accepts label or number
 
 ## Next (in order)
 
-1. [ ] Archive / docs cleanup for old AnyTone/NicFW tree notes (if still needed)
-2. [ ] GPS roaming zone editor (smaller bank; still generic fields)
+1. [ ] OpenRTX backend (SLIP/XMODEM) — still uncovered
 
 ## Radio roadmap notes
 
@@ -91,8 +92,8 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Explicitly not done
 
-- Rich typed widgets for every optional field (generic number/string/bool editors only)
-- GPS roaming zone dual-list (generic field grid today)
+- Bitfield / unit-aware optional widgets beyond enum labels
+- GPS roaming zone specialized map UI (generic bank fields today)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone insert/reorder/delete slot management (add + edit membership only)
 - Admit criterion editing on channels (preserved on save)

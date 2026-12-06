@@ -312,6 +312,62 @@ const char **at_schema_optional_names(const struct at_schema *sch, size_t *count
     return (const char **)sch->optional_names;
 }
 
+static const char *enum_name_for_value(const struct at_field *f, uint64_t val)
+{
+    cJSON *it;
+
+    if (!f->items || !cJSON_IsArray(f->items))
+        return NULL;
+    cJSON_ArrayForEach(it, f->items) {
+        cJSON *iv = cJSON_GetObjectItemCaseSensitive(it, "value");
+        cJSON *in = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsNumber(iv) && cJSON_IsString(in) &&
+            (uint64_t)iv->valuedouble == val)
+            return in->valuestring;
+    }
+    return NULL;
+}
+
+static int enum_value_for_name(const struct at_field *f, const char *name,
+                               uint64_t *out)
+{
+    cJSON *it;
+
+    if (!f->items || !cJSON_IsArray(f->items) || !name || !out)
+        return -1;
+    cJSON_ArrayForEach(it, f->items) {
+        cJSON *iv = cJSON_GetObjectItemCaseSensitive(it, "value");
+        cJSON *in = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsNumber(iv) && cJSON_IsString(in) && in->valuestring &&
+            strcmp(in->valuestring, name) == 0) {
+            *out = (uint64_t)iv->valuedouble;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static cJSON *enum_choice_names(const struct at_field *f)
+{
+    cJSON *arr, *it;
+
+    if (!f->items || !cJSON_IsArray(f->items))
+        return NULL;
+    arr = cJSON_CreateArray();
+    if (!arr)
+        return NULL;
+    cJSON_ArrayForEach(it, f->items) {
+        cJSON *in = cJSON_GetObjectItemCaseSensitive(it, "name");
+        if (cJSON_IsString(in) && in->valuestring)
+            cJSON_AddItemToArray(arr, cJSON_CreateString(in->valuestring));
+    }
+    if (cJSON_GetArraySize(arr) == 0) {
+        cJSON_Delete(arr);
+        return NULL;
+    }
+    return arr;
+}
+
 static cJSON *decode_fields(const struct at_element *e, const uint8_t *raw)
 {
     cJSON *obj = cJSON_CreateObject();
@@ -327,6 +383,13 @@ static cJSON *decode_fields(const struct at_element *e, const uint8_t *raw)
                 nbytes = sizeof(tmp) - 1;
             at_read_ascii(raw + byte, nbytes, tmp, sizeof(tmp));
             cJSON_AddStringToObject(obj, f->name, tmp);
+        } else if (f->type && strcmp(f->type, "enum") == 0 && f->items) {
+            uint64_t v = read_field_value(raw, e->size, f);
+            const char *label = enum_name_for_value(f, v);
+            if (label)
+                cJSON_AddStringToObject(obj, f->name, label);
+            else
+                cJSON_AddNumberToObject(obj, f->name, (double)v);
         } else {
             uint64_t v = read_field_value(raw, e->size, f);
             cJSON_AddNumberToObject(obj, f->name, (double)v);
@@ -348,11 +411,41 @@ static int encode_fields(const struct at_element *e, uint8_t *raw, const cJSON *
             unsigned byte = f->bit_offset / 8;
             unsigned nbytes = f->bit_width / 8;
             at_write_ascii(raw + byte, nbytes, v->valuestring);
+        } else if (f->type && strcmp(f->type, "enum") == 0 && cJSON_IsString(v)) {
+            uint64_t ev = 0;
+            if (enum_value_for_name(f, v->valuestring, &ev) == 0)
+                write_field_value(raw, e->size, f, ev);
         } else if (cJSON_IsNumber(v) || cJSON_IsBool(v)) {
             write_field_value(raw, e->size, f, (uint64_t)v->valuedouble);
         }
     }
     return 0;
+}
+
+static cJSON *build_element_choices(const struct at_element *e)
+{
+    cJSON *obj = cJSON_CreateObject();
+    int n = 0;
+
+    if (!obj)
+        return NULL;
+    for (int i = 0; i < e->nfields; i++) {
+        struct at_field *f = &e->fields[i];
+        cJSON *choices;
+
+        if (!f->name || !f->type || strcmp(f->type, "enum") != 0)
+            continue;
+        choices = enum_choice_names(f);
+        if (!choices)
+            continue;
+        cJSON_AddItemToObject(obj, f->name, choices);
+        n++;
+    }
+    if (n == 0) {
+        cJSON_Delete(obj);
+        return NULL;
+    }
+    return obj;
 }
 
 cJSON *at_schema_decode_element(const struct at_schema *sch, const char *name,
@@ -419,11 +512,15 @@ cJSON *at_schema_decode_optional(const struct at_schema *sch,
                                  const struct at_image *img)
 {
     cJSON *out = cJSON_CreateObject();
+    cJSON *meta = NULL;
+
     if (!sch)
         return out;
     for (size_t i = 0; i < sch->noptional; i++) {
         const char *name = sch->optional_names[i];
         struct at_element *e = find_element((struct at_schema *)sch, name);
+        cJSON *choices;
+
         if (!e)
             continue;
         if (e->bank_count > 1) {
@@ -434,6 +531,18 @@ cJSON *at_schema_decode_optional(const struct at_schema *sch,
             cJSON *el = at_schema_decode_element(sch, name, img);
             if (el)
                 cJSON_AddItemToObject(out, name, el);
+        }
+        choices = build_element_choices(e);
+        if (choices) {
+            if (!meta) {
+                meta = cJSON_CreateObject();
+                if (meta)
+                    cJSON_AddItemToObject(out, "__meta", meta);
+            }
+            if (meta)
+                cJSON_AddItemToObject(meta, name, choices);
+            else
+                cJSON_Delete(choices);
         }
     }
     return out;

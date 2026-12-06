@@ -61,14 +61,73 @@ static void clear_fields_host(OptionalPage *page)
 	page->bank_index = -1;
 }
 
+static cJSON *section_enum_choices(OptionalPage *page, const char *section_name)
+{
+	cJSON *meta, *sec;
+
+	if (!page->root || !section_name)
+		return NULL;
+	meta = cJSON_GetObjectItemCaseSensitive(page->root, "__meta");
+	if (!meta || !cJSON_IsObject(meta))
+		return NULL;
+	sec = cJSON_GetObjectItemCaseSensitive(meta, section_name);
+	return (sec && cJSON_IsObject(sec)) ? sec : NULL;
+}
+
+static const char *current_section_name(OptionalPage *page)
+{
+	guint sel;
+
+	if (!page || page->nsections == 0)
+		return NULL;
+	sel = gtk_drop_down_get_selected(page->section);
+	if (sel >= (guint)page->nsections)
+		return NULL;
+	return page->section_names[sel];
+}
+
+static GtkWidget *enum_dropdown_from_choices(cJSON *choices, const char *selected)
+{
+	int n = cJSON_GetArraySize(choices);
+	const char **labels;
+	int sel = 0;
+	GtkWidget *editor;
+	int i = 0;
+
+	if (n <= 0)
+		return NULL;
+	labels = g_new0(const char *, (gsize)n + 1);
+	for (cJSON *it = choices->child; it; it = it->next) {
+		if (!cJSON_IsString(it) || !it->valuestring)
+			continue;
+		if (selected && strcmp(it->valuestring, selected) == 0)
+			sel = i;
+		labels[i++] = it->valuestring;
+	}
+	labels[i] = NULL;
+	if (i == 0) {
+		g_free(labels);
+		return NULL;
+	}
+	editor = gtk_drop_down_new_from_strings(labels);
+	gtk_drop_down_set_selected(GTK_DROP_DOWN(editor), (guint)sel);
+	g_free(labels);
+	return editor;
+}
+
 static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 {
 	GtkWidget *cols, *left, *right;
+	cJSON *enums;
 	int n = 0;
 	int cap = 0;
 
-	for (cJSON *it = obj->child; it; it = it->next)
+	enums = section_enum_choices(page, current_section_name(page));
+	for (cJSON *it = obj->child; it; it = it->next) {
+		if (it->string && strncmp(it->string, "__", 2) == 0)
+			continue;
 		cap++;
+	}
 	page->field_keys = g_new0(char *, (gsize)(cap > 0 ? cap : 1));
 	page->field_widgets = g_new0(GtkWidget *, (gsize)(cap > 0 ? cap : 1));
 
@@ -90,8 +149,9 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 		GtkWidget *grid, *label, *editor;
 		char buf[64];
 		int grid_row;
+		cJSON *choices = NULL;
 
-		if (!it->string)
+		if (!it->string || strncmp(it->string, "__", 2) == 0)
 			continue;
 
 		grid = (n % 2 == 0) ? left : right;
@@ -104,7 +164,18 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 		gtk_widget_set_size_request(label, 140, -1);
 		gtk_grid_attach(GTK_GRID(grid), label, 0, grid_row, 1, 1);
 
-		if (cJSON_IsBool(it)) {
+		if (enums)
+			choices = cJSON_GetObjectItemCaseSensitive(enums, it->string);
+
+		if (choices && cJSON_IsArray(choices) && cJSON_IsString(it)) {
+			editor = enum_dropdown_from_choices(
+				choices, it->valuestring ? it->valuestring : "");
+			if (!editor) {
+				editor = gtk_entry_new();
+				gtk_editable_set_text(GTK_EDITABLE(editor),
+						      it->valuestring ? it->valuestring : "");
+			}
+		} else if (cJSON_IsBool(it)) {
 			editor = gtk_drop_down_new_from_strings(
 				(const char *[]){ "No", "Yes", NULL });
 			gtk_drop_down_set_selected(GTK_DROP_DOWN(editor),
@@ -147,6 +218,11 @@ static void apply_fields_to_object(OptionalPage *page, cJSON *obj)
 			cJSON_SetBoolValue(old,
 					   gtk_drop_down_get_selected(GTK_DROP_DOWN(w)) ? 1
 											: 0);
+		} else if (GTK_IS_DROP_DOWN(w) && cJSON_IsString(old)) {
+			GtkStringObject *so = gtk_drop_down_get_selected_item(GTK_DROP_DOWN(w));
+			const char *label =
+				so ? gtk_string_object_get_string(so) : NULL;
+			cJSON_SetValuestring(old, label ? label : "");
 		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old)) {
 			double v = 0;
 			text = gtk_editable_get_text(GTK_EDITABLE(w));
@@ -837,14 +913,14 @@ void cps_gtk_optional_reload(AppState *st)
 			       free_optional_page);
 
 	for (cJSON *it = root->child; it; it = it->next) {
-		if (it->string)
+		if (it->string && strncmp(it->string, "__", 2) != 0)
 			n++;
 	}
 	page->nsections = n;
 	page->section_names = g_new0(char *, (gsize)(n > 0 ? n : 1));
 	n = 0;
 	for (cJSON *it = root->child; it; it = it->next) {
-		if (!it->string)
+		if (!it->string || strncmp(it->string, "__", 2) == 0)
 			continue;
 		page->section_names[n++] = g_strdup(it->string);
 	}
