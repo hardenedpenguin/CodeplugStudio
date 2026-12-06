@@ -221,6 +221,19 @@ struct cps_settings {
 	uint8_t sbar_always_on;
 	uint8_t tx_mod_meter;
 	uint8_t breathe;
+	uint16_t rx_split; /* Hz */
+	uint16_t tx_split; /* Hz */
+	uint8_t tx_deviation;
+	uint16_t scan_range; /* Hz */
+	uint16_t scan_persist;
+	uint8_t ultra_scan;
+	uint8_t gamma;
+	uint16_t pin;
+	uint8_t scan_update;
+#define CPS_NF_GROUP_LABELS 16
+#define CPS_NF_GROUP_LABEL_LEN 6
+	char group_label[CPS_NF_GROUP_LABELS][CPS_NF_GROUP_LABEL_LEN];
+	uint8_t have_group_labels; /* 1 when group_label[] is valid */
 };
 
 struct cps_band_plan {
@@ -232,6 +245,20 @@ struct cps_band_plan {
 	uint8_t wrap;
 	uint8_t modulation;
 	uint8_t bandwidth;
+	int empty;
+};
+
+/* nicFW VFO scan presets (other backends leave hooks NULL). */
+struct cps_scan_preset {
+	int index;
+	uint32_t start_hz;
+	uint16_t range_10khz; /* end = start + range * 10 kHz */
+	uint32_t step_hz;
+	uint8_t resume;
+	uint8_t persist;
+	uint8_t modulation;
+	uint8_t ultrascan;
+	char label[10];
 	int empty;
 };
 
@@ -338,6 +365,9 @@ struct cps_backend {
 	int (*list_band_plans)(struct cps_session *s, struct cps_band_plan *out,
 			       size_t cap);
 	int (*put_band_plan)(struct cps_session *s, const struct cps_band_plan *in);
+	int (*list_scan_presets)(struct cps_session *s, struct cps_scan_preset *out,
+				 size_t cap);
+	int (*put_scan_preset)(struct cps_session *s, const struct cps_scan_preset *in);
 	int (*list_contacts)(struct cps_session *s, struct cps_contact *out,
 			     size_t cap);
 	int (*put_contact)(struct cps_session *s, const struct cps_contact *in);

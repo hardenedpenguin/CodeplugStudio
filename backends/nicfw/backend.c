@@ -420,6 +420,26 @@ static int nf_get_settings(struct cps_session *s, struct cps_settings *out)
 	out->sbar_always_on = ns.sbar_always_on;
 	out->tx_mod_meter = ns.tx_mod_meter;
 	out->breathe = ns.breathe;
+	out->rx_split = ns.rx_split;
+	out->tx_split = ns.tx_split;
+	out->tx_deviation = ns.tx_deviation;
+	out->scan_range = ns.scan_range;
+	out->scan_persist = ns.scan_persist;
+	out->ultra_scan = ns.ultra_scan;
+	out->gamma = ns.gamma;
+	out->pin = ns.pin;
+	out->scan_update = ns.scan_update;
+	{
+		char labels[NF_NUM_GROUP_LABELS][NF_GROUP_LABEL_LEN];
+		if (nf_group_labels_from_image(&priv->image, labels) == 0) {
+			for (int i = 0; i < CPS_NF_GROUP_LABELS && i < NF_NUM_GROUP_LABELS; i++) {
+				memcpy(out->group_label[i], labels[i],
+				       sizeof(out->group_label[i]) - 1);
+				out->group_label[i][sizeof(out->group_label[i]) - 1] = '\0';
+			}
+			out->have_group_labels = 1;
+		}
+	}
 	return 0;
 }
 
@@ -464,9 +484,28 @@ static int nf_put_settings(struct cps_session *s, const struct cps_settings *in)
 	ns.sbar_always_on = in->sbar_always_on;
 	ns.tx_mod_meter = in->tx_mod_meter;
 	ns.breathe = in->breathe;
+	ns.rx_split = in->rx_split;
+	ns.tx_split = in->tx_split;
+	ns.tx_deviation = in->tx_deviation;
+	ns.scan_range = in->scan_range;
+	ns.scan_persist = in->scan_persist;
+	ns.ultra_scan = in->ultra_scan;
+	ns.gamma = in->gamma;
+	ns.pin = in->pin;
+	ns.scan_update = in->scan_update;
 	if (!ns.magic)
 		ns.magic = NF_SETTINGS_MAGIC;
-	return nf_settings_to_image(&priv->image, &ns);
+	if (nf_settings_to_image(&priv->image, &ns) != 0)
+		return -1;
+	if (in->have_group_labels) {
+		char labels[NF_NUM_GROUP_LABELS][NF_GROUP_LABEL_LEN];
+		memset(labels, 0, sizeof(labels));
+		for (int i = 0; i < CPS_NF_GROUP_LABELS && i < NF_NUM_GROUP_LABELS; i++)
+			snprintf(labels[i], sizeof(labels[i]), "%s", in->group_label[i]);
+		if (nf_group_labels_to_image(&priv->image, labels) != 0)
+			return -1;
+	}
+	return 0;
 }
 
 static int nf_list_band_plans(struct cps_session *s, struct cps_band_plan *out,
@@ -521,6 +560,61 @@ static int nf_put_band_plan(struct cps_session *s, const struct cps_band_plan *i
 	return nf_band_plans_to_image(&priv->image, plans);
 }
 
+static int nf_list_scan_presets(struct cps_session *s, struct cps_scan_preset *out,
+				size_t cap)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_scan_preset presets[NF_NUM_SCAN_PRESETS];
+	size_t n = NF_NUM_SCAN_PRESETS;
+	int w = 0;
+
+	if (!priv || !priv->have_image || !out || cap == 0)
+		return -1;
+	if (nf_scan_presets_from_image(&priv->image, presets) != 0)
+		return -1;
+	if (cap < n)
+		n = cap;
+	for (size_t i = 0; i < n; i++) {
+		memset(&out[w], 0, sizeof(out[w]));
+		out[w].index = (int)i;
+		out[w].start_hz = presets[i].start_hz;
+		out[w].range_10khz = presets[i].range_10khz;
+		out[w].step_hz = presets[i].step_hz;
+		out[w].resume = presets[i].resume;
+		out[w].persist = presets[i].persist;
+		out[w].modulation = presets[i].modulation;
+		out[w].ultrascan = presets[i].ultrascan;
+		snprintf(out[w].label, sizeof(out[w].label), "%s", presets[i].label);
+		out[w].empty = presets[i].empty;
+		w++;
+	}
+	return w;
+}
+
+static int nf_put_scan_preset(struct cps_session *s, const struct cps_scan_preset *in)
+{
+	struct nf_priv *priv = nf_priv(s);
+	struct nf_scan_preset presets[NF_NUM_SCAN_PRESETS];
+
+	if (!priv || !priv->have_image || !in)
+		return -1;
+	if (in->index < 0 || in->index >= NF_NUM_SCAN_PRESETS)
+		return -1;
+	if (nf_scan_presets_from_image(&priv->image, presets) != 0)
+		return -1;
+	presets[in->index].start_hz = in->start_hz;
+	presets[in->index].range_10khz = in->range_10khz;
+	presets[in->index].step_hz = in->step_hz;
+	presets[in->index].resume = in->resume;
+	presets[in->index].persist = in->persist;
+	presets[in->index].modulation = in->modulation;
+	presets[in->index].ultrascan = in->ultrascan;
+	snprintf(presets[in->index].label, sizeof(presets[in->index].label), "%s",
+		 in->label);
+	presets[in->index].empty = in->empty || in->start_hz == 0;
+	return nf_scan_presets_to_image(&priv->image, presets);
+}
+
 const struct cps_backend cps_backend_nicfw = {
 	.id = "nicfw",
 	.display_name = "TIDRADIO TD-H3 (nicFW)",
@@ -543,4 +637,6 @@ const struct cps_backend cps_backend_nicfw = {
 	.put_settings = nf_put_settings,
 	.list_band_plans = nf_list_band_plans,
 	.put_band_plan = nf_put_band_plan,
+	.list_scan_presets = nf_list_scan_presets,
+	.put_scan_preset = nf_put_scan_preset,
 };

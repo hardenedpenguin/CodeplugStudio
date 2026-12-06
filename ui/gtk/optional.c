@@ -51,6 +51,9 @@ typedef struct {
 	GtkLabel *gps_summary;
 } OptionalPage;
 
+static const char *json_str_field(cJSON *obj, const char *key, const char *fallback);
+static void set_json_string(cJSON *obj, const char *key, const char *value);
+
 static void free_field_editors(OptionalPage *page)
 {
 	g_free(page->field_keys);
@@ -147,103 +150,287 @@ static GtkWidget *enum_dropdown_from_choices(cJSON *choices, const char *selecte
 	return editor;
 }
 
-static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
+#define APRS_PATH_KEY "__aprs_path__"
+#define APRS_PATH_A "APRS path string 0-14h"
+#define APRS_PATH_B "APRS path 15h-38h"
+#define APRS_PATH_A_LEN 24
+#define APRS_PATH_B_LEN 35
+
+static int field_is_frequency(const char *name)
 {
-	GtkWidget *cols, *left, *right;
-	cJSON *enums;
-	cJSON *units = NULL;
-	int n = 0;
-	int cap = 0;
+	return name && (strstr(name, "requency") != NULL || strstr(name, "Frequency") != NULL);
+}
 
-	enums = section_enum_choices(page, current_section_name(page));
-	if (enums)
-		units = cJSON_GetObjectItemCaseSensitive(enums, "__units__");
-	for (cJSON *it = obj->child; it; it = it->next) {
-		if (it->string && strncmp(it->string, "__", 2) == 0)
-			continue;
-		cap++;
+static int field_is_aprs_symbol(const char *name)
+{
+	return name && (strcmp(name, "APRS symbol") == 0 ||
+			strcmp(name, "APRS symbol table") == 0);
+}
+
+static int field_is_aprs_path_half(const char *name)
+{
+	return name && (strcmp(name, APRS_PATH_A) == 0 || strcmp(name, APRS_PATH_B) == 0);
+}
+
+static const char *aprs_field_group(const char *name)
+{
+	if (!name)
+		return "General";
+	if (g_str_has_prefix(name, "FM APRS") || strstr(name, "FM APRS"))
+		return "FM APRS";
+	if (g_str_has_prefix(name, "DMR") || g_str_has_prefix(name, "Channel index") ||
+	    g_str_has_prefix(name, "Timeslot") || g_str_has_prefix(name, "Call type"))
+		return "DMR APRS";
+	if (field_is_aprs_path_half(name) || field_is_aprs_symbol(name) ||
+	    g_str_has_prefix(name, "Destination") || g_str_has_prefix(name, "Source") ||
+	    strcmp(name, APRS_PATH_KEY) == 0)
+		return "Path and symbol";
+	if (strstr(name, "atitude") || strstr(name, "ongitude") ||
+	    strstr(name, "altitude") || strstr(name, "Fixed location") ||
+	    strstr(name, "Position"))
+		return "Position";
+	return "General";
+}
+
+static int section_wants_aprs_groups(const char *section)
+{
+	return section && g_ascii_strcasecmp(section, "APRS settings") == 0;
+}
+
+static GtkWidget *make_field_editor(OptionalPage *page, cJSON *it, cJSON *enums,
+				    cJSON *units, char *labuf, size_t labuf_sz)
+{
+	GtkWidget *editor;
+	char buf[64];
+	cJSON *choices = NULL;
+	cJSON *unit = NULL;
+	int mhz = 0;
+	int symbol = 0;
+
+	if (units && cJSON_IsObject(units))
+		unit = cJSON_GetObjectItemCaseSensitive(units, it->string);
+
+	if (field_is_frequency(it->string) && cJSON_IsNumber(it)) {
+		mhz = 1;
+		snprintf(labuf, labuf_sz, "%s (MHz)", it->string);
+	} else if (field_is_aprs_symbol(it->string) && cJSON_IsNumber(it)) {
+		symbol = 1;
+		snprintf(labuf, labuf_sz, "%s (char)", it->string);
+	} else if (unit && cJSON_IsString(unit) && unit->valuestring && unit->valuestring[0]) {
+		snprintf(labuf, labuf_sz, "%s (%s)", it->string, unit->valuestring);
+	} else {
+		snprintf(labuf, labuf_sz, "%s", it->string);
 	}
-	page->field_keys = g_new0(char *, (gsize)(cap > 0 ? cap : 1));
-	page->field_widgets = g_new0(GtkWidget *, (gsize)(cap > 0 ? cap : 1));
 
-	cols = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28);
-	gtk_widget_set_hexpand(cols, TRUE);
-	left = gtk_grid_new();
-	right = gtk_grid_new();
-	gtk_grid_set_row_spacing(GTK_GRID(left), 8);
-	gtk_grid_set_column_spacing(GTK_GRID(left), 12);
-	gtk_grid_set_row_spacing(GTK_GRID(right), 8);
-	gtk_grid_set_column_spacing(GTK_GRID(right), 12);
-	gtk_widget_set_hexpand(left, TRUE);
-	gtk_widget_set_hexpand(right, TRUE);
-	gtk_box_append(GTK_BOX(cols), left);
-	gtk_box_append(GTK_BOX(cols), right);
-	gtk_box_append(GTK_BOX(host), cols);
+	if (enums) {
+		choices = cJSON_GetObjectItemCaseSensitive(enums, it->string);
+		if (choices && !cJSON_IsArray(choices))
+			choices = NULL;
+	}
 
-	for (cJSON *it = obj->child; it; it = it->next) {
-		GtkWidget *grid, *label, *editor;
-		char buf[64];
-		char labuf[96];
-		int grid_row;
-		cJSON *choices = NULL;
-		cJSON *unit = NULL;
-
-		if (!it->string || strncmp(it->string, "__", 2) == 0)
-			continue;
-
-		grid = (n % 2 == 0) ? left : right;
-		grid_row = n / 2;
-
-		if (units && cJSON_IsObject(units))
-			unit = cJSON_GetObjectItemCaseSensitive(units, it->string);
-		if (unit && cJSON_IsString(unit) && unit->valuestring && unit->valuestring[0])
-			snprintf(labuf, sizeof(labuf), "%s (%s)", it->string, unit->valuestring);
-		else
-			snprintf(labuf, sizeof(labuf), "%s", it->string);
-		label = gtk_label_new(labuf);
-		gtk_widget_set_halign(label, GTK_ALIGN_END);
-		gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-		gtk_label_set_xalign(GTK_LABEL(label), 1.0f);
-		gtk_widget_set_size_request(label, 140, -1);
-		gtk_grid_attach(GTK_GRID(grid), label, 0, grid_row, 1, 1);
-
-		if (enums) {
-			choices = cJSON_GetObjectItemCaseSensitive(enums, it->string);
-			if (choices && !cJSON_IsArray(choices))
-				choices = NULL; /* skip __units__ object */
-		}
-
-		if (choices && cJSON_IsArray(choices) && cJSON_IsString(it)) {
-			editor = enum_dropdown_from_choices(
-				choices, it->valuestring ? it->valuestring : "");
-			if (!editor) {
-				editor = gtk_entry_new();
-				gtk_editable_set_text(GTK_EDITABLE(editor),
-						      it->valuestring ? it->valuestring : "");
-			}
-		} else if (cJSON_IsBool(it)) {
-			editor = gtk_drop_down_new_from_strings(
-				(const char *[]){ "No", "Yes", NULL });
-			gtk_drop_down_set_selected(GTK_DROP_DOWN(editor),
-						   cJSON_IsTrue(it) ? 1 : 0);
-		} else if (cJSON_IsNumber(it)) {
-			editor = gtk_entry_new();
-			snprintf(buf, sizeof(buf), "%.10g", it->valuedouble);
-			gtk_editable_set_text(GTK_EDITABLE(editor), buf);
-		} else if (cJSON_IsString(it)) {
+	if (choices && cJSON_IsArray(choices) && cJSON_IsString(it)) {
+		editor = enum_dropdown_from_choices(choices,
+						    it->valuestring ? it->valuestring : "");
+		if (!editor) {
 			editor = gtk_entry_new();
 			gtk_editable_set_text(GTK_EDITABLE(editor),
 					      it->valuestring ? it->valuestring : "");
+		}
+	} else if (cJSON_IsBool(it)) {
+		editor = gtk_drop_down_new_from_strings((const char *[]){ "No", "Yes", NULL });
+		gtk_drop_down_set_selected(GTK_DROP_DOWN(editor), cJSON_IsTrue(it) ? 1 : 0);
+	} else if (mhz) {
+		editor = gtk_entry_new();
+		snprintf(buf, sizeof(buf), "%.5f", it->valuedouble / 100000.0);
+		gtk_editable_set_text(GTK_EDITABLE(editor), buf);
+		g_object_set_data(G_OBJECT(editor), "cps-mhz", GINT_TO_POINTER(1));
+	} else if (symbol) {
+		editor = gtk_entry_new();
+		gtk_entry_set_max_length(GTK_ENTRY(editor), 1);
+		if ((int)it->valuedouble >= 32 && (int)it->valuedouble < 127) {
+			buf[0] = (char)(int)it->valuedouble;
+			buf[1] = '\0';
 		} else {
-			editor = gtk_label_new("(nested — skip)");
+			buf[0] = '\0';
+		}
+		gtk_editable_set_text(GTK_EDITABLE(editor), buf);
+		g_object_set_data(G_OBJECT(editor), "cps-symbol", GINT_TO_POINTER(1));
+	} else if (cJSON_IsNumber(it)) {
+		editor = gtk_entry_new();
+		snprintf(buf, sizeof(buf), "%.10g", it->valuedouble);
+		gtk_editable_set_text(GTK_EDITABLE(editor), buf);
+	} else if (cJSON_IsString(it)) {
+		editor = gtk_entry_new();
+		gtk_editable_set_text(GTK_EDITABLE(editor),
+				      it->valuestring ? it->valuestring : "");
+	} else {
+		editor = gtk_label_new("(nested — skip)");
+	}
+
+	(void)page;
+	return editor;
+}
+
+static void append_editor_row(OptionalPage *page, GtkWidget *grid, int grid_row,
+			      const char *labuf, const char *key, GtkWidget *editor)
+{
+	GtkWidget *label = gtk_label_new(labuf);
+	gtk_widget_set_halign(label, GTK_ALIGN_END);
+	gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+	gtk_label_set_xalign(GTK_LABEL(label), 1.0f);
+	gtk_widget_set_size_request(label, 140, -1);
+	gtk_grid_attach(GTK_GRID(grid), label, 0, grid_row, 1, 1);
+	gtk_widget_set_hexpand(editor, TRUE);
+	gtk_grid_attach(GTK_GRID(grid), editor, 1, grid_row, 1, 1);
+	page->field_keys[page->nfields] = (char *)key;
+	page->field_widgets[page->nfields] = editor;
+	page->nfields++;
+}
+
+static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
+{
+	cJSON *enums;
+	cJSON *units = NULL;
+	const char *section = current_section_name(page);
+	int aprs_groups = section_wants_aprs_groups(section);
+	int has_path_a = 0, has_path_b = 0;
+	int cap = 0;
+	static const char *aprs_groups_order[] = {
+		"General", "FM APRS", "DMR APRS", "Path and symbol", "Position", NULL
+	};
+
+	enums = section_enum_choices(page, section);
+	if (enums)
+		units = cJSON_GetObjectItemCaseSensitive(enums, "__units__");
+	for (cJSON *it = obj->child; it; it = it->next) {
+		if (!it->string || strncmp(it->string, "__", 2) == 0)
+			continue;
+		if (strcmp(it->string, APRS_PATH_A) == 0)
+			has_path_a = 1;
+		if (strcmp(it->string, APRS_PATH_B) == 0)
+			has_path_b = 1;
+		cap++;
+	}
+	if (has_path_a && has_path_b)
+		cap++; /* combined path editor */
+	page->field_keys = g_new0(char *, (gsize)(cap > 0 ? cap : 1));
+	page->field_widgets = g_new0(GtkWidget *, (gsize)(cap > 0 ? cap : 1));
+
+	if (!aprs_groups) {
+		GtkWidget *cols = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28);
+		GtkWidget *left = gtk_grid_new();
+		GtkWidget *right = gtk_grid_new();
+		int n = 0;
+
+		gtk_widget_set_hexpand(cols, TRUE);
+		gtk_grid_set_row_spacing(GTK_GRID(left), 8);
+		gtk_grid_set_column_spacing(GTK_GRID(left), 12);
+		gtk_grid_set_row_spacing(GTK_GRID(right), 8);
+		gtk_grid_set_column_spacing(GTK_GRID(right), 12);
+		gtk_widget_set_hexpand(left, TRUE);
+		gtk_widget_set_hexpand(right, TRUE);
+		gtk_box_append(GTK_BOX(cols), left);
+		gtk_box_append(GTK_BOX(cols), right);
+		gtk_box_append(GTK_BOX(host), cols);
+
+		for (cJSON *it = obj->child; it; it = it->next) {
+			GtkWidget *grid, *editor;
+			char labuf[96];
+			int grid_row;
+
+			if (!it->string || strncmp(it->string, "__", 2) == 0)
+				continue;
+			if (field_is_aprs_path_half(it->string) && has_path_a && has_path_b)
+				continue;
+
+			grid = (n % 2 == 0) ? left : right;
+			grid_row = n / 2;
+			editor = make_field_editor(page, it, enums, units, labuf, sizeof(labuf));
+			append_editor_row(page, grid, grid_row, labuf, it->string, editor);
+			n++;
 		}
 
-		gtk_widget_set_hexpand(editor, TRUE);
-		gtk_grid_attach(GTK_GRID(grid), editor, 1, grid_row, 1, 1);
-		page->field_keys[page->nfields] = it->string;
-		page->field_widgets[page->nfields] = editor;
-		page->nfields++;
-		n++;
+		if (has_path_a && has_path_b) {
+			GtkWidget *grid = (n % 2 == 0) ? left : right;
+			GtkWidget *editor = gtk_entry_new();
+			char path[APRS_PATH_A_LEN + APRS_PATH_B_LEN + 1];
+			const char *a = json_str_field(obj, APRS_PATH_A, "");
+			const char *b = json_str_field(obj, APRS_PATH_B, "");
+			snprintf(path, sizeof(path), "%s%s", a ? a : "", b ? b : "");
+			gtk_editable_set_text(GTK_EDITABLE(editor), path);
+			append_editor_row(page, grid, n / 2, "APRS path", APRS_PATH_KEY, editor);
+		}
+	} else {
+		for (int g = 0; aprs_groups_order[g]; g++) {
+			const char *gname = aprs_groups_order[g];
+			GtkWidget *hdr, *cols, *left, *right;
+			int n = 0;
+			int any = 0;
+
+			for (cJSON *it = obj->child; it; it = it->next) {
+				if (!it->string || strncmp(it->string, "__", 2) == 0)
+					continue;
+				if (field_is_aprs_path_half(it->string) && has_path_a &&
+				    has_path_b) {
+					if (strcmp(gname, "Path and symbol") == 0)
+						any = 1;
+					continue;
+				}
+				if (strcmp(aprs_field_group(it->string), gname) == 0)
+					any = 1;
+			}
+			if (!any)
+				continue;
+
+			hdr = gtk_label_new(gname);
+			gtk_widget_add_css_class(hdr, "heading");
+			gtk_widget_set_halign(hdr, GTK_ALIGN_START);
+			gtk_widget_set_margin_top(hdr, page->nfields ? 12 : 0);
+			gtk_box_append(GTK_BOX(host), hdr);
+
+			cols = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28);
+			left = gtk_grid_new();
+			right = gtk_grid_new();
+			gtk_grid_set_row_spacing(GTK_GRID(left), 8);
+			gtk_grid_set_column_spacing(GTK_GRID(left), 12);
+			gtk_grid_set_row_spacing(GTK_GRID(right), 8);
+			gtk_grid_set_column_spacing(GTK_GRID(right), 12);
+			gtk_widget_set_hexpand(left, TRUE);
+			gtk_widget_set_hexpand(right, TRUE);
+			gtk_box_append(GTK_BOX(cols), left);
+			gtk_box_append(GTK_BOX(cols), right);
+			gtk_box_append(GTK_BOX(host), cols);
+
+			if (strcmp(gname, "Path and symbol") == 0 && has_path_a && has_path_b) {
+				GtkWidget *editor = gtk_entry_new();
+				char path[APRS_PATH_A_LEN + APRS_PATH_B_LEN + 1];
+				const char *a = json_str_field(obj, APRS_PATH_A, "");
+				const char *b = json_str_field(obj, APRS_PATH_B, "");
+				snprintf(path, sizeof(path), "%s%s", a ? a : "", b ? b : "");
+				gtk_editable_set_text(GTK_EDITABLE(editor), path);
+				append_editor_row(page, left, 0, "APRS path", APRS_PATH_KEY,
+						  editor);
+				n = 1;
+			}
+
+			for (cJSON *it = obj->child; it; it = it->next) {
+				GtkWidget *grid, *editor;
+				char labuf[96];
+
+				if (!it->string || strncmp(it->string, "__", 2) == 0)
+					continue;
+				if (field_is_aprs_path_half(it->string))
+					continue;
+				if (strcmp(aprs_field_group(it->string), gname) != 0)
+					continue;
+
+				grid = (n % 2 == 0) ? left : right;
+				editor = make_field_editor(page, it, enums, units, labuf,
+							   sizeof(labuf));
+				append_editor_row(page, grid, n / 2, labuf, it->string, editor);
+				n++;
+			}
+		}
 	}
 
 	if (page->nfields == 0)
@@ -254,11 +441,39 @@ static void fill_object_editors(OptionalPage *page, cJSON *obj, GtkWidget *host)
 static void apply_fields_to_object(OptionalPage *page, cJSON *obj)
 {
 	for (int i = 0; i < page->nfields; i++) {
-		cJSON *old = cJSON_GetObjectItemCaseSensitive(obj, page->field_keys[i]);
+		const char *key = page->field_keys[i];
 		GtkWidget *w = page->field_widgets[i];
+		cJSON *old;
 		const char *text;
 
-		if (!old || !w)
+		if (!key || !w)
+			continue;
+
+		if (strcmp(key, APRS_PATH_KEY) == 0) {
+			char a[APRS_PATH_A_LEN + 1];
+			char b[APRS_PATH_B_LEN + 1];
+			size_t len;
+
+			text = gtk_editable_get_text(GTK_EDITABLE(w));
+			if (!text)
+				text = "";
+			len = strlen(text);
+			memset(a, 0, sizeof(a));
+			memset(b, 0, sizeof(b));
+			memcpy(a, text, len > APRS_PATH_A_LEN ? APRS_PATH_A_LEN : len);
+			if (len > APRS_PATH_A_LEN) {
+				size_t rest = len - APRS_PATH_A_LEN;
+				if (rest > APRS_PATH_B_LEN)
+					rest = APRS_PATH_B_LEN;
+				memcpy(b, text + APRS_PATH_A_LEN, rest);
+			}
+			set_json_string(obj, APRS_PATH_A, a);
+			set_json_string(obj, APRS_PATH_B, b);
+			continue;
+		}
+
+		old = cJSON_GetObjectItemCaseSensitive(obj, key);
+		if (!old)
 			continue;
 		if (GTK_IS_DROP_DOWN(w) && cJSON_IsBool(old)) {
 			cJSON_SetBoolValue(old,
@@ -266,9 +481,19 @@ static void apply_fields_to_object(OptionalPage *page, cJSON *obj)
 											: 0);
 		} else if (GTK_IS_DROP_DOWN(w) && cJSON_IsString(old)) {
 			GtkStringObject *so = gtk_drop_down_get_selected_item(GTK_DROP_DOWN(w));
-			const char *label =
-				so ? gtk_string_object_get_string(so) : NULL;
+			const char *label = so ? gtk_string_object_get_string(so) : NULL;
 			cJSON_SetValuestring(old, label ? label : "");
+		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old) &&
+			   g_object_get_data(G_OBJECT(w), "cps-mhz")) {
+			double mhz = 0;
+			text = gtk_editable_get_text(GTK_EDITABLE(w));
+			if (sscanf(text, "%lf", &mhz) == 1)
+				cJSON_SetNumberValue(old, mhz * 100000.0);
+		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old) &&
+			   g_object_get_data(G_OBJECT(w), "cps-symbol")) {
+			text = gtk_editable_get_text(GTK_EDITABLE(w));
+			cJSON_SetNumberValue(old, (text && text[0]) ? (double)(unsigned char)text[0]
+								   : 0.0);
 		} else if (GTK_IS_EDITABLE(w) && cJSON_IsNumber(old)) {
 			double v = 0;
 			text = gtk_editable_get_text(GTK_EDITABLE(w));
@@ -279,30 +504,6 @@ static void apply_fields_to_object(OptionalPage *page, cJSON *obj)
 			cJSON_SetValuestring(old, text ? text : "");
 		}
 	}
-}
-
-static void sync_roaming_bitmap(OptionalPage *page, const char *section_name, int index)
-{
-	cJSON *bmp = NULL;
-	char key[64];
-	cJSON *bit;
-
-	if (!page->root || index < 0)
-		return;
-	if (g_ascii_strcasecmp(section_name, "Roaming channel") == 0) {
-		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel bitmap");
-		snprintf(key, sizeof(key), "Roaming channel bit [%d]", index);
-	} else if (g_ascii_strcasecmp(section_name, "Roaming zone") == 0) {
-		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming zone bitmap");
-		snprintf(key, sizeof(key), "Roaming zone enable bit [%d]", index);
-	} else {
-		return;
-	}
-	if (!bmp || !cJSON_IsObject(bmp))
-		return;
-	bit = cJSON_GetObjectItemCaseSensitive(bmp, key);
-	if (bit && cJSON_IsNumber(bit))
-		cJSON_SetNumberValue(bit, 1);
 }
 
 static int json_int_field(cJSON *obj, const char *key, int fallback)
@@ -319,6 +520,76 @@ static const char *json_str_field(cJSON *obj, const char *key, const char *fallb
 	if (v && cJSON_IsString(v) && v->valuestring)
 		return v->valuestring;
 	return fallback;
+}
+
+static int json_freq_nonzero(cJSON *obj, const char *key)
+{
+	cJSON *v = obj ? cJSON_GetObjectItemCaseSensitive(obj, key) : NULL;
+	return v && cJSON_IsNumber(v) && v->valuedouble != 0.0;
+}
+
+static int roaming_channel_occupied(cJSON *item)
+{
+	const char *name;
+
+	if (!item || !cJSON_IsObject(item))
+		return 0;
+	name = json_str_field(item, "Name", "");
+	if (name && name[0])
+		return 1;
+	if (json_freq_nonzero(item, "RX frequency") || json_freq_nonzero(item, "TX frequency"))
+		return 1;
+	return 0;
+}
+
+static int roaming_zone_occupied(cJSON *item)
+{
+	const char *name;
+
+	if (!item || !cJSON_IsObject(item))
+		return 0;
+	name = json_str_field(item, "Name", "");
+	if (name && name[0])
+		return 1;
+	for (cJSON *it = item->child; it; it = it->next) {
+		if (!it->string || !strstr(it->string, "channel index"))
+			continue;
+		if (cJSON_IsNumber(it) && (int)it->valuedouble != ROAM_UNUSED)
+			return 1;
+	}
+	return 0;
+}
+
+static void sync_roaming_bitmap(OptionalPage *page, const char *section_name, int index)
+{
+	cJSON *bmp = NULL;
+	cJSON *section;
+	cJSON *item;
+	char key[64];
+	cJSON *bit;
+	int occupied = 0;
+
+	if (!page->root || index < 0)
+		return;
+	section = cJSON_GetObjectItemCaseSensitive(page->root, section_name);
+	item = (section && cJSON_IsArray(section)) ? cJSON_GetArrayItem(section, index)
+						   : NULL;
+	if (g_ascii_strcasecmp(section_name, "Roaming channel") == 0) {
+		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel bitmap");
+		snprintf(key, sizeof(key), "Roaming channel bit [%d]", index);
+		occupied = roaming_channel_occupied(item);
+	} else if (g_ascii_strcasecmp(section_name, "Roaming zone") == 0) {
+		bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming zone bitmap");
+		snprintf(key, sizeof(key), "Roaming zone enable bit [%d]", index);
+		occupied = roaming_zone_occupied(item);
+	} else {
+		return;
+	}
+	if (!bmp || !cJSON_IsObject(bmp))
+		return;
+	bit = cJSON_GetObjectItemCaseSensitive(bmp, key);
+	if (bit && cJSON_IsNumber(bit))
+		cJSON_SetNumberValue(bit, occupied ? 1 : 0);
 }
 
 static void set_json_number(cJSON *obj, const char *key, double value)
@@ -401,6 +672,42 @@ static const char *bank_item_label(cJSON *item, int index, char *buf, size_t buf
 		char sum[64];
 		format_gps_zone_summary(item, sum, sizeof(sum));
 		snprintf(buf, buf_sz, "#%03d  %s", index + 1, sum);
+		return buf;
+	}
+
+	if (item && cJSON_GetObjectItemCaseSensitive(item, "SSID") &&
+	    cJSON_GetObjectItemCaseSensitive(item, "Call")) {
+		const char *call = json_str_field(item, "Call", "");
+		int ssid = json_int_field(item, "SSID", 16);
+		const char *en = json_str_field(item, "Enable filter", NULL);
+		int on = en ? (g_ascii_strcasecmp(en, "On") == 0)
+			    : json_int_field(item, "Enable filter", 0);
+		if ((!call || !call[0]) && ssid >= 16) {
+			snprintf(buf, buf_sz, "#%03d  (empty)", index + 1);
+		} else if (ssid >= 16) {
+			snprintf(buf, buf_sz, "#%03d  %s%s", index + 1,
+				 call && call[0] ? call : "?", on ? "" : " (off)");
+		} else {
+			snprintf(buf, buf_sz, "#%03d  %s-%d%s", index + 1,
+				 call && call[0] ? call : "?", ssid, on ? "" : " (off)");
+		}
+		return buf;
+	}
+
+	if (item && cJSON_GetObjectItemCaseSensitive(item, "RX frequency")) {
+		cJSON *rx = cJSON_GetObjectItemCaseSensitive(item, "RX frequency");
+		n = (name && cJSON_IsString(name) && name->valuestring && name->valuestring[0])
+			    ? name->valuestring
+			    : NULL;
+		if (rx && cJSON_IsNumber(rx) && rx->valuedouble != 0.0) {
+			double mhz = rx->valuedouble / 100000.0;
+			if (n)
+				snprintf(buf, buf_sz, "#%03d  %s  %.4f", index + 1, n, mhz);
+			else
+				snprintf(buf, buf_sz, "#%03d  %.4f MHz", index + 1, mhz);
+		} else {
+			snprintf(buf, buf_sz, "#%03d  %s", index + 1, n ? n : "(empty)");
+		}
 		return buf;
 	}
 

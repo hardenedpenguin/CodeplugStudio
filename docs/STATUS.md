@@ -107,13 +107,14 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Selective restore across contact backends** — `--no-contacts` / `write_parts` on AnyTone, TYT, OpenGD77, RadioFoundry, Radioddity, DM-32UV, GD-73, DR-1801UV
 - [x] **AnyTone APRS unit labels** — clearer ×ms/×s/Hz suffixes on optional APRS timing/frequency fields
 - [x] **nicFW settings extras** — PTT/battery/S-meter/AF/dimmer/PIN/dual-watch and related toggles on Settings
+- [x] **nicFW scan presets + group labels** — Bands notebook for scan presets; Settings group-label rows; RX/TX split, deviation, scan_*, gamma, PIN scalars
+- [x] **AnyTone APRS UX** — MHz editors for BCD freqs; combined path + char symbol; filter Call-SSID bank labels; grouped FM/DMR/path/position sections
+- [x] **Roaming bitmap clear-on-empty** — `sync_roaming_bitmap` clears bits when channel/zone slots are wiped
 
 ## Next (in order)
 
-1. nicFW depth continued — scan-preset + group-label editors; remaining scalars (`tx_deviation`, `scan_*`, `gamma`, `pin`, RX/TX split); optional VFO-state / calibration rows
-2. AnyTone APRS UX — MHz editors for BCD freqs; combined path + symbol; filter bank Call-SSID labels; grouped FM/DMR/digi sections (still schema-backed)
-3. Roaming bitmap clear-on-empty when a slot is wiped (`sync_roaming_bitmap`)
-4. RepeaterBook provider (API token) if Hearham coverage is insufficient
+1. nicFW optional VFO-state / calibration rows (if needed beyond settings + scan presets)
+2. RepeaterBook provider (API token) if Hearham coverage is insufficient
 
 ## Radio roadmap notes
 

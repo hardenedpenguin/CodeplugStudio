@@ -492,8 +492,8 @@ static cJSON *build_element_choices(const struct at_element *e)
             }
         }
         unit = guess_unit_suffix(f->brief);
-        if (!unit && f->name && strstr(f->name, "Frequency"))
-            unit = "Hz";
+        if (!unit && f->name && strstr(f->name, "requency"))
+            unit = "×10 Hz"; /* BCD channel freqs; GTK shows MHz */
         if (unit) {
             if (!units) {
                 units = cJSON_CreateObject();

@@ -43,6 +43,16 @@ typedef struct {
 	AdwSwitchRow *sbar_always_on;
 	AdwSwitchRow *tx_mod_meter;
 	AdwSwitchRow *breathe;
+	AdwSpinRow *rx_split;
+	AdwSpinRow *tx_split;
+	AdwSpinRow *tx_deviation;
+	AdwSpinRow *scan_range;
+	AdwSpinRow *scan_persist;
+	AdwSpinRow *ultra_scan;
+	AdwSpinRow *gamma;
+	AdwSpinRow *pin;
+	AdwSwitchRow *scan_update;
+	AdwEntryRow *group_label[CPS_NF_GROUP_LABELS];
 	/* TYT extended */
 	AdwComboRow *tx_mode;
 	AdwSwitchRow *disable_all_leds;
@@ -428,6 +438,35 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 		s.tx_mod_meter = adw_switch_row_get_active(form->tx_mod_meter) ? 1 : 0;
 	if (form->breathe)
 		s.breathe = adw_switch_row_get_active(form->breathe) ? 1 : 0;
+	if (form->rx_split)
+		s.rx_split = (uint16_t)adw_spin_row_get_value(form->rx_split);
+	if (form->tx_split)
+		s.tx_split = (uint16_t)adw_spin_row_get_value(form->tx_split);
+	if (form->tx_deviation)
+		s.tx_deviation = (uint8_t)adw_spin_row_get_value(form->tx_deviation);
+	if (form->scan_range)
+		s.scan_range = (uint16_t)adw_spin_row_get_value(form->scan_range);
+	if (form->scan_persist)
+		s.scan_persist = (uint16_t)adw_spin_row_get_value(form->scan_persist);
+	if (form->ultra_scan)
+		s.ultra_scan = (uint8_t)adw_spin_row_get_value(form->ultra_scan);
+	if (form->gamma)
+		s.gamma = (uint8_t)adw_spin_row_get_value(form->gamma);
+	if (form->pin)
+		s.pin = (uint16_t)adw_spin_row_get_value(form->pin);
+	if (form->scan_update)
+		s.scan_update = adw_switch_row_get_active(form->scan_update) ? 1 : 0;
+	if (form->group_label[0]) {
+		s.have_group_labels = 1;
+		for (int i = 0; i < CPS_NF_GROUP_LABELS; i++) {
+			const char *t = form->group_label[i]
+						? gtk_editable_get_text(GTK_EDITABLE(
+							  form->group_label[i]))
+						: "";
+			snprintf(s.group_label[i], sizeof(s.group_label[i]), "%s",
+				 t ? t : "");
+		}
+	}
 
 	if (form->tx_mode)
 		s.tx_mode = (uint8_t)adw_combo_row_get_selected(form->tx_mode);
@@ -857,6 +896,29 @@ static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
 	form->sbar_always_on = switch_row(g, "S-meter always on", s->sbar_always_on);
 	form->tx_mod_meter = switch_row(g, "TX mod meter", s->tx_mod_meter);
 	form->breathe = switch_row(g, "Breathe LED", s->breathe);
+
+	g = group_new(page, "Splits and scan",
+		      "RX/TX split offsets, TX deviation, and VFO scan parameters");
+	form->rx_split = spin_row(g, "RX split (Hz)", s->rx_split, 0, 65535);
+	form->tx_split = spin_row(g, "TX split (Hz)", s->tx_split, 0, 65535);
+	form->tx_deviation = spin_row(g, "TX deviation", s->tx_deviation, 0, 255);
+	form->scan_range = spin_row(g, "Scan range (Hz)", s->scan_range, 0, 65535);
+	form->scan_persist = spin_row(g, "Scan persist", s->scan_persist, 0, 65535);
+	form->ultra_scan = spin_row(g, "Ultra scan", s->ultra_scan, 0, 63);
+	form->scan_update = switch_row(g, "Scan update", s->scan_update);
+	form->gamma = spin_row(g, "Gamma", s->gamma, 0, 255);
+	form->pin = spin_row(g, "PIN", s->pin, 0, 9999);
+
+	if (s->have_group_labels) {
+		g = group_new(page, "Group labels",
+			      "Channel-group names shown on the radio (max 5 characters)");
+		for (int i = 0; i < CPS_NF_GROUP_LABELS; i++) {
+			char title[32];
+			snprintf(title, sizeof(title), "Group %d", i);
+			form->group_label[i] =
+				entry_row(g, title, s->group_label[i], CPS_NF_GROUP_LABEL_LEN - 1);
+		}
+	}
 }
 
 void cps_gtk_settings_reload(AppState *st)
