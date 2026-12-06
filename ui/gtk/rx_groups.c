@@ -12,17 +12,28 @@ typedef struct {
 typedef struct {
 	AppState *st;
 	struct cps_rx_group group;
-	GtkWindow *dialog;
+	GtkWidget *detail;
+	GtkWidget *empty;
+	GtkLabel *heading;
 	GtkEntry *name;
 	GtkListBox *available;
 	GtkListBox *members;
+	GtkWidget *apply;
+	int loaded;
 	RxgContactInfo *contacts;
 	int ncontacts;
 } RxgEdit;
 
+static void rxg_detail_clear(RxgEdit *ctx);
+static void rxg_detail_load(RxgEdit *ctx, const struct cps_rx_group *g);
+static void select_rxg_number(GtkListBox *list, int number);
+
 static void clear_list_box(GtkListBox *box)
 {
 	GtkWidget *child;
+
+	if (!box)
+		return;
 	while ((child = gtk_widget_get_first_child(GTK_WIDGET(box))) != NULL)
 		gtk_list_box_remove(box, child);
 }
@@ -48,7 +59,11 @@ static int row_ct_number(GtkListBoxRow *row)
 
 static int member_contains(RxgEdit *ctx, int number)
 {
-	GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members));
+	GtkWidget *child;
+
+	if (!ctx->members)
+		return 0;
+	child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members));
 	while (child) {
 		if (GTK_IS_LIST_BOX_ROW(child) &&
 		    row_ct_number(GTK_LIST_BOX_ROW(child)) == number)
@@ -80,9 +95,13 @@ static void rebuild_available(RxgEdit *ctx)
 static void on_rxg_add(GtkButton *btn, gpointer data)
 {
 	RxgEdit *ctx = data;
-	GtkListBoxRow *row = gtk_list_box_get_selected_row(ctx->available);
+	GtkListBoxRow *row;
 	int num;
 	(void)btn;
+
+	if (!ctx->loaded)
+		return;
+	row = gtk_list_box_get_selected_row(ctx->available);
 	if (!row)
 		return;
 	num = row_ct_number(row);
@@ -108,8 +127,12 @@ static void on_rxg_add(GtkButton *btn, gpointer data)
 static void on_rxg_remove(GtkButton *btn, gpointer data)
 {
 	RxgEdit *ctx = data;
-	GtkListBoxRow *row = gtk_list_box_get_selected_row(ctx->members);
+	GtkListBoxRow *row;
 	(void)btn;
+
+	if (!ctx->loaded)
+		return;
+	row = gtk_list_box_get_selected_row(ctx->members);
 	if (!row)
 		return;
 	gtk_list_box_remove(ctx->members, GTK_WIDGET(row));
@@ -119,6 +142,7 @@ static void on_rxg_remove(GtkButton *btn, gpointer data)
 static void collect_members(RxgEdit *ctx, struct cps_rx_group *g)
 {
 	GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(ctx->members));
+
 	g->nmembers = 0;
 	while (child && g->nmembers < CPS_MAX_RXG_MEMBERS) {
 		if (GTK_IS_LIST_BOX_ROW(child)) {
@@ -130,52 +154,60 @@ static void collect_members(RxgEdit *ctx, struct cps_rx_group *g)
 	}
 }
 
-static void on_rxg_save(GtkButton *btn, gpointer data)
+static void on_rxg_apply(GtkButton *btn, gpointer data)
 {
 	RxgEdit *ctx = data;
-	struct cps_rx_group g = ctx->group;
+	struct cps_rx_group g;
+	int keep;
 	(void)btn;
 
+	if (!ctx->loaded || !ctx->st->session || !ctx->st->session->backend ||
+	    !ctx->st->session->backend->put_rx_group)
+		return;
+
+	g = ctx->group;
 	snprintf(g.name, sizeof(g.name), "%s",
 		 gtk_editable_get_text(GTK_EDITABLE(ctx->name)));
 	collect_members(ctx, &g);
 
-	if (!ctx->st->session->backend->put_rx_group ||
-	    ctx->st->session->backend->put_rx_group(ctx->st->session, &g) != 0) {
+	if (ctx->st->session->backend->put_rx_group(ctx->st->session, &g) != 0) {
 		cps_gtk_toast(ctx->st, "Failed to save RX group");
 		return;
 	}
+	keep = g.number;
 	cps_gtk_set_dirty(ctx->st, 1);
-	gtk_window_destroy(ctx->dialog);
+	cps_gtk_toast(ctx->st, "RX group saved");
 	cps_gtk_rx_groups_reload(ctx->st);
+	{
+		GtkListBox *list =
+			g_object_get_data(G_OBJECT(ctx->st->rx_groups_host), "rxg-list");
+		if (list)
+			select_rxg_number(list, keep);
+	}
 }
 
-static void free_rxg_edit(gpointer data, GObject *obj)
+static void free_rxg_edit(gpointer data)
 {
 	RxgEdit *ctx = data;
-	(void)obj;
+
 	g_free(ctx->contacts);
 	g_free(ctx);
 }
 
-static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_new)
+static void load_contact_catalog(RxgEdit *ctx)
 {
-	RxgEdit *ctx = g_malloc0(sizeof(*ctx));
-	GtkWidget *dialog, *box, *grid, *actions, *cancel, *save;
-	GtkWidget *lists, *avail_box, *mem_box, *mid, *add_btn, *rem_btn;
-	GtkWidget *avail_scroll, *mem_scroll;
 	struct cps_contact *cts;
-	char title[48];
 	int nct, cap = 1024;
-	int row = 0;
 
-	ctx->st = st;
-	ctx->group = *g;
+	g_free(ctx->contacts);
+	ctx->contacts = NULL;
+	ctx->ncontacts = 0;
+	if (!ctx->st->session || !ctx->st->session->backend ||
+	    !ctx->st->session->backend->list_contacts)
+		return;
 
 	cts = g_new0(struct cps_contact, (gsize)cap);
-	nct = 0;
-	if (st->session->backend->list_contacts)
-		nct = st->session->backend->list_contacts(st->session, cts, (size_t)cap);
+	nct = ctx->st->session->backend->list_contacts(ctx->st->session, cts, (size_t)cap);
 	if (nct < 0)
 		nct = 0;
 	ctx->ncontacts = nct;
@@ -186,23 +218,29 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 			 cts[i].name);
 	}
 	g_free(cts);
+}
 
-	snprintf(title, sizeof(title), "%s RX group %d", is_new ? "Add" : "Edit",
-		 g->number);
-	dialog = gtk_window_new();
-	ctx->dialog = GTK_WINDOW(dialog);
-	gtk_window_set_title(GTK_WINDOW(dialog), title);
-	gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(st->win));
-	gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
-	gtk_window_set_default_size(GTK_WINDOW(dialog), 640, 480);
-	g_object_weak_ref(G_OBJECT(dialog), free_rxg_edit, ctx);
+static RxgEdit *build_rxg_editor(AppState *st)
+{
+	RxgEdit *ctx = g_malloc0(sizeof(*ctx));
+	GtkWidget *box, *grid, *lists, *avail_box, *mem_box, *mid;
+	GtkWidget *add_btn, *rem_btn, *avail_scroll, *mem_scroll, *detail_scroll;
+	int row = 0;
 
-	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-	gtk_widget_set_margin_top(box, 16);
-	gtk_widget_set_margin_bottom(box, 16);
-	gtk_widget_set_margin_start(box, 16);
-	gtk_widget_set_margin_end(box, 16);
-	gtk_window_set_child(GTK_WINDOW(dialog), box);
+	ctx->st = st;
+	load_contact_catalog(ctx);
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+	gtk_widget_set_margin_start(box, 8);
+	gtk_widget_set_margin_end(box, 4);
+	gtk_widget_set_hexpand(box, TRUE);
+	gtk_widget_set_vexpand(box, TRUE);
+	ctx->detail = box;
+
+	ctx->heading = GTK_LABEL(gtk_label_new(""));
+	gtk_widget_set_halign(GTK_WIDGET(ctx->heading), GTK_ALIGN_START);
+	gtk_widget_add_css_class(GTK_WIDGET(ctx->heading), "title-4");
+	gtk_box_append(GTK_BOX(box), GTK_WIDGET(ctx->heading));
 
 	grid = gtk_grid_new();
 	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -214,13 +252,14 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 		gtk_widget_set_halign(l, GTK_ALIGN_END);
 		gtk_grid_attach(GTK_GRID(grid), l, 0, row, 1, 1);
 		ctx->name = GTK_ENTRY(gtk_entry_new());
-		gtk_editable_set_text(GTK_EDITABLE(ctx->name), g->name);
 		gtk_entry_set_max_length(ctx->name, 16);
+		gtk_widget_set_hexpand(GTK_WIDGET(ctx->name), TRUE);
 		gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(ctx->name), 1, row, 1, 1);
 	}
 
 	lists = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_vexpand(lists, TRUE);
+	gtk_widget_set_hexpand(lists, TRUE);
 	gtk_box_append(GTK_BOX(box), lists);
 
 	avail_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -229,7 +268,7 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 	gtk_box_append(GTK_BOX(avail_box), gtk_label_new("Available contacts"));
 	avail_scroll = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(avail_scroll, TRUE);
-	gtk_widget_set_size_request(avail_scroll, 220, 280);
+	gtk_widget_set_size_request(avail_scroll, 160, 160);
 	ctx->available = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(ctx->available), "boxed-list");
 	gtk_list_box_set_selection_mode(ctx->available, GTK_SELECTION_SINGLE);
@@ -254,7 +293,7 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("Members"));
 	mem_scroll = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(mem_scroll, TRUE);
-	gtk_widget_set_size_request(mem_scroll, 220, 280);
+	gtk_widget_set_size_request(mem_scroll, 160, 160);
 	ctx->members = GTK_LIST_BOX(gtk_list_box_new());
 	gtk_widget_add_css_class(GTK_WIDGET(ctx->members), "boxed-list");
 	gtk_list_box_set_selection_mode(ctx->members, GTK_SELECTION_SINGLE);
@@ -263,6 +302,61 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 	gtk_box_append(GTK_BOX(mem_box), mem_scroll);
 	gtk_box_append(GTK_BOX(lists), mem_box);
 
+	ctx->apply = gtk_button_new_with_label("Apply");
+	gtk_widget_add_css_class(ctx->apply, "suggested-action");
+	gtk_widget_set_halign(ctx->apply, GTK_ALIGN_START);
+	g_signal_connect(ctx->apply, "clicked", G_CALLBACK(on_rxg_apply), ctx);
+	gtk_box_append(GTK_BOX(box), ctx->apply);
+
+	detail_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_hexpand(detail_scroll, TRUE);
+	gtk_widget_set_vexpand(detail_scroll, TRUE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(detail_scroll), box);
+	g_object_set_data(G_OBJECT(ctx->detail), "detail-scroll", detail_scroll);
+
+	ctx->empty = gtk_label_new("Select an RX group to edit, or add a new one.");
+	gtk_widget_set_hexpand(ctx->empty, TRUE);
+	gtk_widget_set_vexpand(ctx->empty, TRUE);
+	gtk_label_set_justify(GTK_LABEL(ctx->empty), GTK_JUSTIFY_CENTER);
+	gtk_widget_set_halign(ctx->empty, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign(ctx->empty, GTK_ALIGN_CENTER);
+
+	rxg_detail_clear(ctx);
+	return ctx;
+}
+
+static void rxg_detail_clear(RxgEdit *ctx)
+{
+	if (!ctx)
+		return;
+	ctx->loaded = 0;
+	memset(&ctx->group, 0, sizeof(ctx->group));
+	gtk_label_set_text(ctx->heading, "RX group");
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), "");
+	clear_list_box(ctx->members);
+	clear_list_box(ctx->available);
+	gtk_widget_set_sensitive(ctx->detail, FALSE);
+	gtk_widget_set_visible(ctx->empty, TRUE);
+	{
+		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
+		if (scroll)
+			gtk_widget_set_visible(scroll, FALSE);
+	}
+}
+
+static void rxg_detail_load(RxgEdit *ctx, const struct cps_rx_group *g)
+{
+	char title[64];
+
+	if (!ctx || !g)
+		return;
+	ctx->group = *g;
+	ctx->loaded = 1;
+	snprintf(title, sizeof(title), "RX group %03d", g->number);
+	gtk_label_set_text(ctx->heading, title);
+	gtk_editable_set_text(GTK_EDITABLE(ctx->name), g->name);
+
+	clear_list_box(ctx->members);
 	for (int i = 0; i < g->nmembers && i < CPS_MAX_RXG_MEMBERS; i++) {
 		int num = g->members[i];
 		if (num >= 1)
@@ -270,34 +364,59 @@ static void open_rxg_dialog(AppState *st, const struct cps_rx_group *g, int is_n
 	}
 	rebuild_available(ctx);
 
-	actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	cancel = gtk_button_new_with_label("Cancel");
-	save = gtk_button_new_with_label("Save");
-	gtk_widget_set_halign(actions, GTK_ALIGN_END);
-	gtk_widget_add_css_class(save, "suggested-action");
-	g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy),
-				 dialog);
-	g_signal_connect(save, "clicked", G_CALLBACK(on_rxg_save), ctx);
-	gtk_box_append(GTK_BOX(actions), cancel);
-	gtk_box_append(GTK_BOX(actions), save);
-	gtk_box_append(GTK_BOX(box), actions);
-	gtk_window_present(GTK_WINDOW(dialog));
+	gtk_widget_set_sensitive(ctx->detail, TRUE);
+	gtk_widget_set_visible(ctx->empty, FALSE);
+	{
+		GtkWidget *scroll = g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll");
+		if (scroll)
+			gtk_widget_set_visible(scroll, TRUE);
+	}
 }
 
-static void on_rxg_row(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+static void on_rxg_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
+	RxgEdit *ctx = data;
 	struct cps_rx_group *g;
 	(void)box;
-	if (!row)
+
+	if (!ctx)
 		return;
+	if (!row) {
+		rxg_detail_clear(ctx);
+		return;
+	}
 	g = g_object_get_data(G_OBJECT(row), "rx-group");
 	if (g)
-		open_rxg_dialog(data, g, 0);
+		rxg_detail_load(ctx, g);
+	else
+		rxg_detail_clear(ctx);
+}
+
+static void select_rxg_number(GtkListBox *list, int number)
+{
+	GtkWidget *child;
+
+	if (!list || number < 1)
+		return;
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(list)); child;
+	     child = gtk_widget_get_next_sibling(child)) {
+		struct cps_rx_group *g;
+
+		if (!GTK_IS_LIST_BOX_ROW(child))
+			continue;
+		g = g_object_get_data(G_OBJECT(child), "rx-group");
+		if (g && g->number == number) {
+			gtk_list_box_select_row(list, GTK_LIST_BOX_ROW(child));
+			gtk_widget_grab_focus(child);
+			return;
+		}
+	}
 }
 
 static void on_add_rxg(GtkButton *btn, gpointer data)
 {
 	AppState *st = data;
+	RxgEdit *ctx;
 	struct cps_rx_group *list;
 	struct cps_rx_group g;
 	int n, num = 1;
@@ -328,17 +447,35 @@ static void on_add_rxg(GtkButton *btn, gpointer data)
 	memset(&g, 0, sizeof(g));
 	g.number = num;
 	snprintf(g.name, sizeof(g.name), "RX Group %d", num);
-	open_rxg_dialog(st, &g, 1);
+
+	ctx = g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-edit");
+	if (!ctx)
+		return;
+	{
+		GtkListBox *lbox =
+			g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-list");
+		if (lbox)
+			gtk_list_box_unselect_all(lbox);
+	}
+	rxg_detail_load(ctx, &g);
+	cps_gtk_toast(st, "New RX group pending — edit fields and click Apply");
 }
 
 void cps_gtk_rx_groups_reload(AppState *st)
 {
-	GtkWidget *child, *scroller, *list, *toolbar, *add;
+	GtkWidget *child, *scroller, *list, *toolbar, *add, *paned, *right;
+	RxgEdit *ctx;
 	struct cps_rx_group *groups;
-	int n, cap = 256;
+	int n, cap = 256, keep = 0;
+
+	ctx = g_object_get_data(G_OBJECT(st->rx_groups_host), "rxg-edit");
+	if (ctx && ctx->loaded)
+		keep = ctx->group.number;
 
 	while ((child = gtk_widget_get_first_child(st->rx_groups_host)) != NULL)
 		gtk_box_remove(GTK_BOX(st->rx_groups_host), child);
+	g_object_set_data(G_OBJECT(st->rx_groups_host), "rxg-edit", NULL);
+	g_object_set_data(G_OBJECT(st->rx_groups_host), "rxg-list", NULL);
 
 	if (!st->session || !st->session->backend ||
 	    !st->session->backend->list_rx_groups) {
@@ -369,15 +506,42 @@ void cps_gtk_rx_groups_reload(AppState *st)
 		snprintf(summary, sizeof(summary), "%d RX group%s", n, n == 1 ? "" : "s");
 		gtk_box_append(GTK_BOX(toolbar), gtk_label_new(summary));
 	}
+	if (n == 0)
+		gtk_box_append(GTK_BOX(toolbar),
+			       gtk_label_new("No RX groups — click Add RX group."));
 	gtk_box_append(GTK_BOX(st->rx_groups_host), toolbar);
+
+	paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+	gtk_widget_set_hexpand(paned, TRUE);
+	gtk_widget_set_vexpand(paned, TRUE);
+	gtk_paned_set_resize_start_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_shrink_start_child(GTK_PANED(paned), FALSE);
+	gtk_paned_set_resize_end_child(GTK_PANED(paned), TRUE);
+	gtk_paned_set_wide_handle(GTK_PANED(paned), TRUE);
+	gtk_box_append(GTK_BOX(st->rx_groups_host), paned);
 
 	scroller = gtk_scrolled_window_new();
 	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_widget_set_size_request(scroller, 280, -1);
 	list = gtk_list_box_new();
+	gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_SINGLE);
 	gtk_widget_add_css_class(list, "boxed-list");
-	if (st->session->backend->put_rx_group)
-		g_signal_connect(list, "row-activated", G_CALLBACK(on_rxg_row), st);
+	g_object_set_data(G_OBJECT(st->rx_groups_host), "rxg-list", list);
 	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), list);
+	gtk_paned_set_start_child(GTK_PANED(paned), scroller);
+
+	ctx = build_rxg_editor(st);
+	g_object_set_data_full(G_OBJECT(st->rx_groups_host), "rxg-edit", ctx, free_rxg_edit);
+	right = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_set_hexpand(right, TRUE);
+	gtk_widget_set_vexpand(right, TRUE);
+	gtk_box_append(GTK_BOX(right), ctx->empty);
+	gtk_box_append(GTK_BOX(right),
+		       g_object_get_data(G_OBJECT(ctx->detail), "detail-scroll"));
+	gtk_paned_set_end_child(GTK_PANED(paned), right);
+
+	if (st->session->backend->put_rx_group)
+		g_signal_connect(list, "row-selected", G_CALLBACK(on_rxg_selected), ctx);
 
 	{
 		static const CpsGtkCol cols[] = {
@@ -408,10 +572,21 @@ void cps_gtk_rx_groups_reload(AppState *st)
 		}
 	}
 	g_free(groups);
-	if (n == 0)
-		gtk_box_append(GTK_BOX(st->rx_groups_host),
-			       gtk_label_new("No RX groups programmed."));
-	gtk_box_append(GTK_BOX(st->rx_groups_host), scroller);
+
+	if (keep > 0)
+		select_rxg_number(GTK_LIST_BOX(list), keep);
+	else {
+		GtkWidget *c;
+		for (c = gtk_widget_get_first_child(list); c;
+		     c = gtk_widget_get_next_sibling(c)) {
+			if (GTK_IS_LIST_BOX_ROW(c) &&
+			    g_object_get_data(G_OBJECT(c), "rx-group")) {
+				gtk_list_box_select_row(GTK_LIST_BOX(list),
+							GTK_LIST_BOX_ROW(c));
+				break;
+			}
+		}
+	}
 }
 
 void cps_gtk_rx_groups_build(AppState *st)
