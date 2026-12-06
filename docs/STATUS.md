@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | RadioFoundry cps-fast (debug-link CODEPLUG) |
+| Last milestone | RadioFoundry cps-fast; OpenRTX scan/RX banks parked (OBCF gap) |
 
 ## Done
 
@@ -92,7 +92,14 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 
 ## Next (in order)
 
-1. [ ] OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
+_(empty — pick from candidates below or a new radio/hardware request)_
+
+### Candidates
+
+1. **Ship 0.1.4** — cps-fast + review fixes are on `main` but not tagged/released yet
+2. **Cotre CO06D (Auctus A6)** — new backend; needs hardware + RDA/debug CPS reverse work (not a rebadge of existing families)
+3. **Packaging polish** — AppStream metadata / man page (lintian warnings on `.deb`)
+4. **OpenRTX scan/RX banks** — blocked until OBCF grows membership tables (indices-only today)
 
 ## Radio roadmap notes
 
@@ -105,13 +112,14 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - DM-32UV uses Prolific serial `067b:23a3` with obfuscated phys→virt block map (probe `+0xFFF` ID byte).
 - GD-73 uses C7000 USB bulk `1206:0227`, fixed 0x35-byte blocks, contiguous 0x22014 image.
 - DR-1801UV uses Auctus A6 framed serial on the same Prolific `067b:23a3` cable as DM-32UV; autodetection relies on identify (`BF1801` vs DM-32 `PSEARCH`).
-- OpenRTX scan/RX membership banks are not in OBCF; channel index fields are editable.
+- OpenRTX OBCF channels carry scan/RX **indices only**; there are no membership banks in the format. GTK edits the indices via spins. Revisit if/when OBCF adds list tables.
 
 ## Explicitly not done
 
 - GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
-- OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
+- OpenRTX dedicated scan-list / RX-group membership banks — **blocked on OBCF** (channel indices only; no Studio-only fake banks)
+- Cotre CO06D / Auctus A6 CPS — no hardware in hand; Windows Auctus CPS / `.accps`; not qdmr
 
 ## How to verify right now
 

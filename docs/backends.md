@@ -105,10 +105,11 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 
 ## Not covered yet
 
-- OpenRTX dedicated scan-list / RX-group membership banks (OBCF stores indices
-  on channels only; GTK edits those indices; M17 channel/contact fields are
-  supported)
+- OpenRTX scan-list / RX-group **membership banks** — blocked: OBCF only
+  stores per-channel indices (GTK spin editors). No list tables in the
+  format until upstream extends OBCF; do not invent Studio-only banks.
 - GPS roaming zone map canvas (DMS coordinate + zone-link editor is in GTK;
   no tile/WebKit map)
+- Cotre CO06D (Auctus A6) — separate CPS family; needs hardware
 
 See [STATUS.md](STATUS.md) for the ordered backlog.
