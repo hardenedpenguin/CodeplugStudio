@@ -53,6 +53,23 @@ typedef struct {
 	AdwSpinRow *pin;
 	AdwSwitchRow *scan_update;
 	AdwEntryRow *group_label[CPS_NF_GROUP_LABELS];
+	AdwSpinRow *dtmf_dev;
+	AdwSpinRow *dtmf_speed;
+	AdwSpinRow *asl;
+	AdwSwitchRow *disable_fmt;
+	AdwSpinRow *if_freq;
+	AdwSwitchRow *locked_vfo;
+	AdwSpinRow *sub_tone_deviation;
+	AdwSpinRow *sq_noise_lev;
+	AdwComboRow *vfo_mode[2];
+	AdwSpinRow *vfo_group[2];
+	AdwSpinRow *vfo_last_group[2];
+	AdwEntryRow *vfo_group_channels[2];
+	AdwSpinRow *cal_xtal671;
+	AdwSpinRow *cal_pwr_watts_uhf;
+	AdwSpinRow *cal_pwr_set_uhf;
+	AdwSpinRow *cal_pwr_watts_vhf;
+	AdwSpinRow *cal_pwr_set_vhf;
 	/* TYT extended */
 	AdwComboRow *tx_mode;
 	AdwSwitchRow *disable_all_leds;
@@ -466,6 +483,67 @@ static void on_settings_apply(GtkButton *btn, gpointer data)
 			snprintf(s.group_label[i], sizeof(s.group_label[i]), "%s",
 				 t ? t : "");
 		}
+	}
+	if (form->dtmf_dev)
+		s.dtmf_dev = (uint8_t)adw_spin_row_get_value(form->dtmf_dev);
+	if (form->dtmf_speed)
+		s.dtmf_speed = (uint8_t)adw_spin_row_get_value(form->dtmf_speed);
+	if (form->asl)
+		s.asl = (uint8_t)adw_spin_row_get_value(form->asl);
+	if (form->disable_fmt)
+		s.disable_fmt = adw_switch_row_get_active(form->disable_fmt) ? 1 : 0;
+	if (form->if_freq)
+		s.if_freq = (uint8_t)adw_spin_row_get_value(form->if_freq);
+	if (form->locked_vfo)
+		s.locked_vfo = adw_switch_row_get_active(form->locked_vfo) ? 1 : 0;
+	if (form->sub_tone_deviation)
+		s.sub_tone_deviation = (uint8_t)adw_spin_row_get_value(form->sub_tone_deviation);
+	if (form->sq_noise_lev)
+		s.sq_noise_lev = (uint8_t)adw_spin_row_get_value(form->sq_noise_lev);
+	if (form->vfo_mode[0]) {
+		s.have_vfo_state = 1;
+		for (int v = 0; v < 2; v++) {
+			s.vfo_state[v].mode =
+				(uint8_t)adw_combo_row_get_selected(form->vfo_mode[v]);
+			s.vfo_state[v].group =
+				(uint8_t)adw_spin_row_get_value(form->vfo_group[v]);
+			s.vfo_state[v].last_group =
+				(uint8_t)adw_spin_row_get_value(form->vfo_last_group[v]);
+			if (form->vfo_group_channels[v]) {
+				const char *t = gtk_editable_get_text(
+					GTK_EDITABLE(form->vfo_group_channels[v]));
+				unsigned vals[16] = { 0 };
+				int n = 0;
+				if (t) {
+					const char *p = t;
+					while (n < 16 && *p) {
+						unsigned u = 0;
+						int consumed = 0;
+						if (sscanf(p, "%u%n", &u, &consumed) != 1)
+							break;
+						vals[n++] = u & 0xffu;
+						p += consumed;
+						while (*p == ',' || *p == ' ' || *p == '\t')
+							p++;
+					}
+				}
+				for (int i = 0; i < 16; i++)
+					s.vfo_state[v].group_mode_channels[i] =
+						(uint8_t)(i < n ? vals[i] : 0);
+			}
+		}
+	}
+	if (form->cal_xtal671) {
+		s.have_calibration = 1;
+		s.cal_xtal671 = (int8_t)adw_spin_row_get_value(form->cal_xtal671);
+		s.cal_max_power_watts_uhf =
+			(uint8_t)adw_spin_row_get_value(form->cal_pwr_watts_uhf);
+		s.cal_max_power_setting_uhf =
+			(uint8_t)adw_spin_row_get_value(form->cal_pwr_set_uhf);
+		s.cal_max_power_watts_vhf =
+			(uint8_t)adw_spin_row_get_value(form->cal_pwr_watts_vhf);
+		s.cal_max_power_setting_vhf =
+			(uint8_t)adw_spin_row_get_value(form->cal_pwr_set_vhf);
 	}
 
 	if (form->tx_mode)
@@ -918,6 +996,64 @@ static void build_nicfw_page(SettingsForm *form, AdwPreferencesPage *page,
 			form->group_label[i] =
 				entry_row(g, title, s->group_label[i], CPS_NF_GROUP_LABEL_LEN - 1);
 		}
+	}
+
+	g = group_new(page, "More nicFW options",
+		      "DTMF, IF, squelch noise, and related settings-block fields");
+	form->dtmf_dev = spin_row(g, "DTMF deviation", s->dtmf_dev, 0, 255);
+	form->dtmf_speed = spin_row(g, "DTMF speed", s->dtmf_speed, 0, 255);
+	form->asl = spin_row(g, "ASL", s->asl, 0, 255);
+	form->disable_fmt = switch_row(g, "Disable FMT", s->disable_fmt);
+	form->if_freq = spin_row(g, "IF frequency", s->if_freq, 0, 255);
+	form->locked_vfo = switch_row(g, "Locked VFO", s->locked_vfo);
+	form->sub_tone_deviation =
+		spin_row(g, "Sub-tone deviation", s->sub_tone_deviation, 0, 255);
+	form->sq_noise_lev = spin_row(g, "Squelch noise level", s->sq_noise_lev, 0, 255);
+
+	if (s->have_vfo_state) {
+		for (int v = 0; v < 2; v++) {
+			char title[32], chbuf[96];
+			int off = 0;
+
+			snprintf(title, sizeof(title), "VFO %c state", v ? 'B' : 'A');
+			g = group_new(page, title,
+				      "Mode, active group, and last channel per group (0–15)");
+			form->vfo_mode[v] = combo_row(
+				g, "Mode",
+				(const char *[]){ "VFO", "Channel/Group", NULL },
+				CLAMP(s->vfo_state[v].mode, 0, 1));
+			form->vfo_group[v] =
+				spin_row(g, "Group (0=channel)", s->vfo_state[v].group, 0, 15);
+			form->vfo_last_group[v] =
+				spin_row(g, "Last group", s->vfo_state[v].last_group, 0, 15);
+			chbuf[0] = '\0';
+			for (int i = 0; i < 16; i++) {
+				int n = snprintf(chbuf + off, sizeof(chbuf) - (size_t)off,
+						 "%s%u", i ? "," : "",
+						 s->vfo_state[v].group_mode_channels[i]);
+				if (n < 0 || off + n >= (int)sizeof(chbuf))
+					break;
+				off += n;
+			}
+			form->vfo_group_channels[v] =
+				entry_row(g, "Group channels (16 × CSV)", chbuf, 0);
+		}
+	}
+
+	if (s->have_calibration) {
+		g = group_new(page, "Calibration",
+			      "Xtal offset and PA max-power tables (0.1 W units for watts fields)");
+		form->cal_xtal671 = spin_row(g, "Xtal 671", s->cal_xtal671, -128, 127);
+		form->cal_pwr_watts_uhf =
+			spin_row(g, "UHF max power (×0.1 W)", s->cal_max_power_watts_uhf, 0, 255);
+		form->cal_pwr_set_uhf =
+			spin_row(g, "UHF max power setting", s->cal_max_power_setting_uhf, 0,
+				 255);
+		form->cal_pwr_watts_vhf =
+			spin_row(g, "VHF max power (×0.1 W)", s->cal_max_power_watts_vhf, 0, 255);
+		form->cal_pwr_set_vhf =
+			spin_row(g, "VHF max power setting", s->cal_max_power_setting_vhf, 0,
+				 255);
 	}
 }
 

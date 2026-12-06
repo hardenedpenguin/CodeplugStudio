@@ -10,7 +10,7 @@ reference).
 | ID | Radios | Transport | Dump | Editors today |
 |----|--------|-----------|------|---------------|
 | `anytone` | Anytone D878UV / D878UV II / D578UV / Plus (II) / D868UVE / D168UV, BTECH DMR-6X2UV / PRO | Serial program mode | `.atcp` | Channels, contacts, zones, radio IDs, scan, RX groups, schema settings |
-| `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings (incl. splits/scan/PIN/group labels), band plans + scan presets |
+| `nicfw` | TIDRADIO TD-H3 (nicFW) | Serial | `.h3cp` | Channels, settings (splits/scan/PIN/group labels/VFO state/cal), band plans + scan presets |
 | `tyt` | TYT MD-UV380/390, MD-380/390, MD-2017 / RT82; Baofeng DM-1701 / RT84 | STM32 DFU `0483:df11` | `.tytcp` / `.rdt` | Channels, contacts, zones, scan, RX groups, radio ID, settings |
 | `radioddity` | Radioddity GD-77, Baofeng RD-5R(+) | USB HID `15a2:0073` | `.rdcp` | Channels, contacts, zones, scan, RX groups |
 | `opengd77` | OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701 | USB serial `1fc9:0094` (non-RadioFoundry) | `.ogdcp` | Channels, contacts, zones, scan, RX groups, radio ID |

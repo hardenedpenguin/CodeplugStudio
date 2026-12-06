@@ -110,11 +110,16 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **nicFW scan presets + group labels** — Bands notebook for scan presets; Settings group-label rows; RX/TX split, deviation, scan_*, gamma, PIN scalars
 - [x] **AnyTone APRS UX** — MHz editors for BCD freqs; combined path + char symbol; filter Call-SSID bank labels; grouped FM/DMR/path/position sections
 - [x] **Roaming bitmap clear-on-empty** — `sync_roaming_bitmap` clears bits when channel/zone slots are wiped
+- [x] **nicFW VFO state + calibration** — VFO A/B mode/group/channel CSV; xtal + PA watts/settings; remaining DTMF/IF/squelch scalars
 
 ## Next (in order)
 
-1. nicFW optional VFO-state / calibration rows (if needed beyond settings + scan presets)
-2. RepeaterBook provider (API token) if Hearham coverage is insufficient
+1. RepeaterBook provider (API token) if Hearham coverage is insufficient
+2. nicFW / OpenRTX polish only as real gaps appear (Hearham covers nearby import; VFO/cal shipped)
+
+## Deferred / needs credentials
+
+- RepeaterBook (API token) — keep Hearham as default nearby source until coverage is a problem
 
 ## Radio roadmap notes
 

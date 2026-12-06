@@ -440,6 +440,33 @@ static int nf_get_settings(struct cps_session *s, struct cps_settings *out)
 			out->have_group_labels = 1;
 		}
 	}
+	for (int v = 0; v < 2; v++) {
+		out->vfo_state[v].group = ns.vfo_state[v].group;
+		out->vfo_state[v].last_group = ns.vfo_state[v].last_group;
+		out->vfo_state[v].mode = ns.vfo_state[v].mode;
+		memcpy(out->vfo_state[v].group_mode_channels,
+		       ns.vfo_state[v].group_mode_channels, 16);
+	}
+	out->have_vfo_state = 1;
+	out->dtmf_dev = ns.dtmf_dev;
+	out->dtmf_speed = ns.dtmf_speed;
+	out->asl = ns.asl;
+	out->disable_fmt = ns.disable_fmt;
+	out->if_freq = ns.if_freq;
+	out->locked_vfo = ns.locked_vfo;
+	out->sub_tone_deviation = ns.sub_tone_deviation;
+	out->sq_noise_lev = ns.sq_noise_lev;
+	{
+		struct nf_calibration cal;
+		if (nf_calibration_from_image(&priv->image, &cal) == 0) {
+			out->cal_xtal671 = cal.xtal671;
+			out->cal_max_power_watts_uhf = cal.max_power_watts_uhf;
+			out->cal_max_power_setting_uhf = cal.max_power_setting_uhf;
+			out->cal_max_power_watts_vhf = cal.max_power_watts_vhf;
+			out->cal_max_power_setting_vhf = cal.max_power_setting_vhf;
+			out->have_calibration = 1;
+		}
+	}
 	return 0;
 }
 
@@ -493,6 +520,23 @@ static int nf_put_settings(struct cps_session *s, const struct cps_settings *in)
 	ns.gamma = in->gamma;
 	ns.pin = in->pin;
 	ns.scan_update = in->scan_update;
+	ns.dtmf_dev = in->dtmf_dev;
+	ns.dtmf_speed = in->dtmf_speed;
+	ns.asl = in->asl;
+	ns.disable_fmt = in->disable_fmt;
+	ns.if_freq = in->if_freq;
+	ns.locked_vfo = in->locked_vfo;
+	ns.sub_tone_deviation = in->sub_tone_deviation;
+	ns.sq_noise_lev = in->sq_noise_lev;
+	if (in->have_vfo_state) {
+		for (int v = 0; v < 2; v++) {
+			ns.vfo_state[v].group = in->vfo_state[v].group;
+			ns.vfo_state[v].last_group = in->vfo_state[v].last_group;
+			ns.vfo_state[v].mode = in->vfo_state[v].mode;
+			memcpy(ns.vfo_state[v].group_mode_channels,
+			       in->vfo_state[v].group_mode_channels, 16);
+		}
+	}
 	if (!ns.magic)
 		ns.magic = NF_SETTINGS_MAGIC;
 	if (nf_settings_to_image(&priv->image, &ns) != 0)
@@ -503,6 +547,16 @@ static int nf_put_settings(struct cps_session *s, const struct cps_settings *in)
 		for (int i = 0; i < CPS_NF_GROUP_LABELS && i < NF_NUM_GROUP_LABELS; i++)
 			snprintf(labels[i], sizeof(labels[i]), "%s", in->group_label[i]);
 		if (nf_group_labels_to_image(&priv->image, labels) != 0)
+			return -1;
+	}
+	if (in->have_calibration) {
+		struct nf_calibration cal;
+		cal.xtal671 = in->cal_xtal671;
+		cal.max_power_watts_uhf = in->cal_max_power_watts_uhf;
+		cal.max_power_setting_uhf = in->cal_max_power_setting_uhf;
+		cal.max_power_watts_vhf = in->cal_max_power_watts_vhf;
+		cal.max_power_setting_vhf = in->cal_max_power_setting_vhf;
+		if (nf_calibration_to_image(&priv->image, &cal) != 0)
 			return -1;
 	}
 	return 0;

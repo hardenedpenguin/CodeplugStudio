@@ -234,6 +234,30 @@ struct cps_settings {
 #define CPS_NF_GROUP_LABEL_LEN 6
 	char group_label[CPS_NF_GROUP_LABELS][CPS_NF_GROUP_LABEL_LEN];
 	uint8_t have_group_labels; /* 1 when group_label[] is valid */
+	/* nicFW VFO A/B state (settings block) */
+	struct {
+		uint8_t group; /* 0 = channel mode, 1–15 = group */
+		uint8_t last_group;
+		uint8_t mode; /* 0 = VFO, 1 = Channel/Group */
+		uint8_t group_mode_channels[16];
+	} vfo_state[2];
+	uint8_t have_vfo_state;
+	/* nicFW PA / xtal calibration (separate EEPROM region) */
+	int8_t cal_xtal671;
+	uint8_t cal_max_power_watts_uhf; /* 0.1 W units */
+	uint8_t cal_max_power_setting_uhf;
+	uint8_t cal_max_power_watts_vhf;
+	uint8_t cal_max_power_setting_vhf;
+	uint8_t have_calibration;
+	/* nicFW leftover scalars */
+	uint8_t dtmf_dev;
+	uint8_t dtmf_speed;
+	uint8_t asl;
+	uint8_t disable_fmt;
+	uint8_t if_freq;
+	uint8_t locked_vfo;
+	uint8_t sub_tone_deviation;
+	uint8_t sq_noise_lev;
 };
 
 struct cps_band_plan {
