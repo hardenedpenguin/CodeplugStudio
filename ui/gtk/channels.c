@@ -12,6 +12,10 @@ static const char *mod_name(AppState *st, int m)
 			return names[m];
 	} else if (cps_gtk_is_tyt(st)) {
 		return m ? "Digital" : "Analog";
+	} else if (cps_gtk_is_openrtx(st)) {
+		static const char *names[] = { "?", "FM", "DMR", "M17" };
+		if (m >= 1 && m <= 3)
+			return names[m];
 	} else {
 		static const char *names[] = { "Auto", "FM", "AM", "USB" };
 		if (m >= 0 && m <= 3)
@@ -63,18 +67,21 @@ typedef struct {
 	GtkDropDown *radio_id;
 	GtkDropDown *scan_list;
 	GtkDropDown *rx_group;
+	GtkSpinButton *scan_list_spin; /* OpenRTX: OBCF index only (no bank table) */
+	GtkSpinButton *rx_group_spin;
 	GtkSpinButton *color_code;
 	GtkDropDown *timeslot;
 	GtkDropDown *rx_only;
 	GtkDropDown *admit;
 	GtkWidget *apply;
-	GtkWidget *dmr_box; /* container for digital rows; shown for AnyTone/TYT */
+	GtkWidget *dmr_box; /* digital rows: AnyTone / TYT / OpenRTX */
 	int *contact_nums;
 	int *radio_id_nums;
 	int *scan_list_nums;
 	int *rx_group_nums;
 	int is_anytone;
 	int is_tyt;
+	int is_openrtx;
 	int loaded;
 } EditCtx;
 
@@ -192,6 +199,8 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 	ctx->radio_id = NULL;
 	ctx->scan_list = NULL;
 	ctx->rx_group = NULL;
+	ctx->scan_list_spin = NULL;
+	ctx->rx_group_spin = NULL;
 	ctx->color_code = NULL;
 	ctx->timeslot = NULL;
 	ctx->rx_only = NULL;
@@ -201,7 +210,7 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 		return;
 	clear_box_children(ctx->dmr_box);
 
-	if (!ctx->is_anytone && !ctx->is_tyt) {
+	if (!ctx->is_anytone && !ctx->is_tyt && !ctx->is_openrtx) {
 		gtk_widget_set_visible(ctx->dmr_box, FALSE);
 		return;
 	}
@@ -325,6 +334,11 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 		g_free(labels);
 		g_free(nums);
 		g_free(list);
+	} else if (ctx->is_openrtx) {
+		ctx->scan_list_spin =
+			GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 250, 1));
+		gtk_spin_button_set_value(ctx->scan_list_spin, ch ? ch->scan_list : 0);
+		ADD_DMR("Scan list #", GTK_WIDGET(ctx->scan_list_spin));
 	}
 
 	if (b->list_rx_groups) {
@@ -350,6 +364,11 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 		g_free(labels);
 		g_free(nums);
 		g_free(list);
+	} else if (ctx->is_openrtx) {
+		ctx->rx_group_spin =
+			GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(0, 128, 1));
+		gtk_spin_button_set_value(ctx->rx_group_spin, ch ? ch->rx_group : 0);
+		ADD_DMR("RX group #", GTK_WIDGET(ctx->rx_group_spin));
 	}
 #undef ADD_DMR
 }
@@ -375,7 +394,7 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 	ch.tx_hz = parse_mhz(gtk_editable_get_text(GTK_EDITABLE(ctx->tx)));
 	ch.rx_tone = parse_tone(gtk_editable_get_text(GTK_EDITABLE(ctx->rx_tone)));
 	ch.tx_tone = parse_tone(gtk_editable_get_text(GTK_EDITABLE(ctx->tx_tone)));
-	if (ctx->is_anytone || ctx->is_tyt) {
+	if (ctx->is_anytone || ctx->is_tyt || ctx->is_openrtx) {
 		ch.tx_power = (uint8_t)gtk_drop_down_get_selected(GTK_DROP_DOWN(ctx->power_w));
 	} else {
 		unsigned p = 0;
@@ -385,10 +404,13 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 	if (ctx->groups)
 		snprintf(ch.groups, sizeof(ch.groups), "%s",
 			 gtk_editable_get_text(GTK_EDITABLE(ctx->groups)));
-	ch.modulation = (int)gtk_drop_down_get_selected(ctx->mod);
+	if (ctx->is_openrtx)
+		ch.modulation = (int)gtk_drop_down_get_selected(ctx->mod) + 1; /* FM=1 */
+	else
+		ch.modulation = (int)gtk_drop_down_get_selected(ctx->mod);
 	ch.bandwidth = (int)gtk_drop_down_get_selected(ctx->bw);
 	ch.empty = 0;
-	if (ctx->is_anytone || ctx->is_tyt) {
+	if (ctx->is_anytone || ctx->is_tyt || ctx->is_openrtx) {
 		guint i;
 		if (ctx->contact && ctx->contact_nums) {
 			i = gtk_drop_down_get_selected(ctx->contact);
@@ -401,10 +423,14 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 		if (ctx->scan_list && ctx->scan_list_nums) {
 			i = gtk_drop_down_get_selected(ctx->scan_list);
 			ch.scan_list = ctx->scan_list_nums[i];
+		} else if (ctx->scan_list_spin) {
+			ch.scan_list = gtk_spin_button_get_value_as_int(ctx->scan_list_spin);
 		}
 		if (ctx->rx_group && ctx->rx_group_nums) {
 			i = gtk_drop_down_get_selected(ctx->rx_group);
 			ch.rx_group = ctx->rx_group_nums[i];
+		} else if (ctx->rx_group_spin) {
+			ch.rx_group = gtk_spin_button_get_value_as_int(ctx->rx_group_spin);
 		}
 		if (ctx->color_code)
 			ch.color_code = (uint8_t)gtk_spin_button_get_value_as_int(ctx->color_code);
@@ -442,6 +468,7 @@ static EditCtx *build_channel_editor(AppState *st)
 	ctx->st = st;
 	ctx->is_anytone = cps_gtk_is_anytone(st);
 	ctx->is_tyt = cps_gtk_is_tyt(st);
+	ctx->is_openrtx = cps_gtk_is_openrtx(st);
 
 	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
 	gtk_widget_set_margin_start(box, 8);
@@ -495,6 +522,12 @@ static EditCtx *build_channel_editor(AppState *st)
 		ADD_ROW("Power", ctx->power_w);
 		ctx->mod = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
 			(const char *[]){ "Analog", "Digital", NULL }));
+	} else if (ctx->is_openrtx) {
+		ctx->power_w = gtk_drop_down_new_from_strings(
+			(const char *[]){ "Low", "Mid", "High", NULL });
+		ADD_ROW("Power", ctx->power_w);
+		ctx->mod = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(
+			(const char *[]){ "FM", "DMR", "M17", NULL }));
 	} else {
 		ctx->power_w = GTK_WIDGET(gtk_entry_new());
 		ADD_ROW("Power", ctx->power_w);
@@ -577,6 +610,15 @@ static void channel_detail_load(EditCtx *ctx, const struct cps_channel *ch)
 		gtk_drop_down_set_selected(GTK_DROP_DOWN(ctx->power_w),
 					   (guint)CLAMP(ch->tx_power, 0, 2));
 		gtk_drop_down_set_selected(ctx->mod, ch->modulation ? 1 : 0);
+	} else if (ctx->is_openrtx) {
+		gtk_drop_down_set_selected(GTK_DROP_DOWN(ctx->power_w),
+					   (guint)CLAMP(ch->tx_power, 0, 2));
+		{
+			int m = ch->modulation;
+			if (m < 1 || m > 3)
+				m = 1;
+			gtk_drop_down_set_selected(ctx->mod, (guint)(m - 1));
+		}
 	} else {
 		snprintf(buf, sizeof(buf), "%u", ch->tx_power);
 		gtk_editable_set_text(GTK_EDITABLE(ctx->power_w), buf);
@@ -792,7 +834,10 @@ static void on_add_channel(GtkButton *btn, gpointer data)
 	if (!st->session || !st->session->backend || !st->session->backend->list_channels)
 		return;
 
-	max_ch = cps_gtk_is_anytone(st) ? 4000 : (cps_gtk_is_tyt(st) ? 3000 : 198);
+	max_ch = cps_gtk_is_anytone(st)   ? 4000
+		 : cps_gtk_is_tyt(st)     ? 3000
+		 : cps_gtk_is_openrtx(st) ? 1024
+					  : 198;
 	list = g_new0(struct cps_channel, (gsize)max_ch);
 	used = g_new0(int, (gsize)max_ch + 1);
 	n = st->session->backend->list_channels(st->session, list, (size_t)max_ch);
@@ -816,8 +861,13 @@ static void on_add_channel(GtkButton *btn, gpointer data)
 	snprintf(ch.name, sizeof(ch.name), "CH%03d", num);
 	ch.rx_hz = 146520000;
 	ch.tx_hz = 146520000;
-	ch.modulation = cps_gtk_is_anytone(st) ? 0 : (cps_gtk_is_tyt(st) ? 0 : 1);
-	ch.tx_power = cps_gtk_is_anytone(st) ? 2 : (cps_gtk_is_tyt(st) ? 2 : 75);
+	if (cps_gtk_is_openrtx(st)) {
+		ch.modulation = 1; /* FM */
+		ch.tx_power = 1;
+	} else {
+		ch.modulation = cps_gtk_is_anytone(st) ? 0 : (cps_gtk_is_tyt(st) ? 0 : 1);
+		ch.tx_power = cps_gtk_is_anytone(st) ? 2 : (cps_gtk_is_tyt(st) ? 2 : 75);
+	}
 	ch.timeslot = 1;
 	ch.color_code = 1;
 

@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.0.2` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | GPS roaming zone coordinate / zone-link editor |
+| Last milestone | OpenRTX channel digital fields + scan/RX indices |
 
 ## Done
 
@@ -80,10 +80,11 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Admit criterion on channels** — `cps_channel.admit` + AnyTone dropdown (Always / Channel free / Diff CC·tone / Same CC)
 - [x] **Optional 1-bit + unit labels** — schema decodes 1-bit ints as bools; `__units__` from field `brief`; GTK Yes/No + label suffixes
 - [x] **GPS roaming zone editor** — DMS lat/lon + hemisphere, radius, enable, and named roaming-zone link (no WebKit map)
+- [x] **OpenRTX channel digital editor** — FM/DMR/M17 + power; CC/TS/RX-only/contact; scan-list & RX-group index spins (OBCF has no membership banks)
 
 ## Next (in order)
 
-1. [ ] OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
+1. [ ] Zone drag-reorder (Move up/down already exist)
 
 ## Radio roadmap notes
 
@@ -95,14 +96,14 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - DM-32UV uses Prolific serial `067b:23a3` with obfuscated phys→virt block map (probe `+0xFFF` ID byte).
 - GD-73 uses C7000 USB bulk `1206:0227`, fixed 0x35-byte blocks, contiguous 0x22014 image.
 - DR-1801UV uses Auctus A6 framed serial on the same Prolific `067b:23a3` cable as DM-32UV; autodetection relies on identify (`BF1801` vs DM-32 `PSEARCH`).
-- OpenRTX scan-list / RX-group tables (channel indices only in OBCF today).
+- OpenRTX scan/RX membership banks are not in OBCF; channel index fields are editable.
 
 ## Explicitly not done
 
 - GPS roaming zone map canvas (DMS + zone-link editor ships; no WebKit/map tile UI)
 - HTTP/WebKit UI (old apps keep that; this app is native GTK)
 - Zone drag-reorder (Move up/down + Add/Delete cover slot management)
-- OpenRTX dedicated scan-list / RX-group banks (not in OBCF header today)
+- OpenRTX dedicated scan-list / RX-group membership banks (OBCF has indices only)
 
 ## How to verify right now
 
