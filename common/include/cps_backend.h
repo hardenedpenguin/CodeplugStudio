@@ -73,6 +73,8 @@ struct cps_channel {
 	uint8_t color_code; /* 0–15 */
 	uint8_t timeslot; /* 1 or 2 */
 	uint8_t rx_only;
+	/* AnyTone admit criterion: 0 Always, 1 Channel free, 2 Diff CC/tone, 3 Same CC */
+	uint8_t admit;
 };
 
 /* Subset of radio settings shared by capability pages.

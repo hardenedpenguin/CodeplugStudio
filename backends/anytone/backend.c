@@ -653,6 +653,7 @@ static void at_ch_to_cps(const struct at_channel *in, struct cps_channel *out)
 	out->color_code = in->color_code;
 	out->timeslot = in->timeslot ? in->timeslot : 1;
 	out->rx_only = in->rx_only;
+	out->admit = in->admit & 0x0f;
 }
 
 static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
@@ -670,6 +671,7 @@ static void at_ch_from_cps(const struct cps_channel *in, struct at_channel *out)
 	out->timeslot = in->timeslot == 2 ? 2 : 1;
 	out->color_code = in->color_code > 15 ? 15 : in->color_code;
 	out->rx_only = in->rx_only ? 1 : 0;
+	out->admit = in->admit > 3 ? 0 : in->admit;
 	out->contact_index = in->contact > 0 ? in->contact - 1 : -1;
 	out->radio_id_index = in->radio_id > 0 ? in->radio_id - 1 : -1;
 	out->scan_list_index = in->scan_list > 0 ? in->scan_list - 1 : -1;
@@ -719,17 +721,12 @@ static int at_get_channel(struct cps_session *s, int number, struct cps_channel 
 static int at_put_channel(struct cps_session *s, const struct cps_channel *in)
 {
 	struct at_priv *priv = at_priv(s);
-	struct at_channel ch, cur;
-	int rc;
+	struct at_channel ch;
 
 	if (!priv || !priv->have_image || !in || in->number < 1 ||
 	    in->number > AT_MAX_CHANNELS)
 		return -1;
 	at_ch_from_cps(in, &ch);
-	rc = at_channel_from_image(&priv->image, ch.index, &cur);
-	if (rc == 0) {
-		ch.admit = cur.admit;
-	}
 	return at_channel_to_image(&priv->image, &ch);
 }
 

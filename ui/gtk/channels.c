@@ -66,6 +66,7 @@ typedef struct {
 	GtkSpinButton *color_code;
 	GtkDropDown *timeslot;
 	GtkDropDown *rx_only;
+	GtkDropDown *admit;
 	GtkWidget *apply;
 	GtkWidget *dmr_box; /* container for digital rows; shown for AnyTone/TYT */
 	int *contact_nums;
@@ -194,6 +195,7 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 	ctx->color_code = NULL;
 	ctx->timeslot = NULL;
 	ctx->rx_only = NULL;
+	ctx->admit = NULL;
 
 	if (!ctx->dmr_box)
 		return;
@@ -238,6 +240,17 @@ static void rebuild_dmr_pickers(EditCtx *ctx, const struct cps_channel *ch)
 		(const char *[]){ "No", "Yes", NULL }));
 	gtk_drop_down_set_selected(ctx->rx_only, ch && ch->rx_only ? 1 : 0);
 	ADD_DMR("RX only", GTK_WIDGET(ctx->rx_only));
+
+	if (ctx->is_anytone) {
+		guint admit_sel = ch ? ch->admit : 0;
+		if (admit_sel > 3)
+			admit_sel = 0;
+		ctx->admit = GTK_DROP_DOWN(gtk_drop_down_new_from_strings((const char *[]){
+			"Always", "Channel free", "Different CC / tone", "Same color code",
+			NULL }));
+		gtk_drop_down_set_selected(ctx->admit, admit_sel);
+		ADD_DMR("Admit criterion", GTK_WIDGET(ctx->admit));
+	}
 
 	if (b->list_contacts) {
 		struct cps_contact *list = g_new0(struct cps_contact, 1024);
@@ -399,6 +412,10 @@ static void on_channel_apply(GtkButton *btn, gpointer data)
 			ch.timeslot = gtk_drop_down_get_selected(ctx->timeslot) == 1 ? 2 : 1;
 		if (ctx->rx_only)
 			ch.rx_only = gtk_drop_down_get_selected(ctx->rx_only) ? 1 : 0;
+		if (ctx->admit) {
+			guint a = gtk_drop_down_get_selected(ctx->admit);
+			ch.admit = a > 3 ? 0 : (uint8_t)a;
+		}
 	}
 
 	if (b->put_channel(st->session, &ch) != 0) {
