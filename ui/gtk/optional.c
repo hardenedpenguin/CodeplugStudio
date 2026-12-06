@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* AnyTone roaming zone member slots: 0xff = empty (qdmr RoamingZoneElement). */
+#define ROAM_UNUSED 255
+#define ROAM_ZONE_MAX_MEMBERS 64
+
 typedef struct {
 	AppState *st;
 	cJSON *root; /* owned optional_settings object */
@@ -23,6 +27,12 @@ typedef struct {
 	int bank_index;
 	GtkListBox *bank_list;
 	GtkWidget *bank_detail; /* right pane for selected slot fields */
+	/* Roaming zone dual-list (when section == "Roaming zone") */
+	int is_roaming_zone;
+	GtkEntry *zone_name;
+	GtkListBox *zone_available;
+	GtkListBox *zone_members;
+	int zone_max_members;
 } OptionalPage;
 
 static void free_field_editors(OptionalPage *page)
@@ -32,6 +42,11 @@ static void free_field_editors(OptionalPage *page)
 	page->field_keys = NULL;
 	page->field_widgets = NULL;
 	page->nfields = 0;
+	page->is_roaming_zone = 0;
+	page->zone_name = NULL;
+	page->zone_available = NULL;
+	page->zone_members = NULL;
+	page->zone_max_members = 0;
 }
 
 static void clear_fields_host(OptionalPage *page)
@@ -179,10 +194,314 @@ static const char *bank_item_label(cJSON *item, int index, char *buf, size_t buf
 	return buf;
 }
 
+static void clear_list_box(GtkListBox *box)
+{
+	GtkWidget *child;
+	if (!box)
+		return;
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(box))) != NULL)
+		gtk_list_box_remove(box, child);
+}
+
+static void append_index_row(GtkListBox *box, int index, const char *label)
+{
+	char line[96];
+	GtkWidget *row, *lbl;
+
+	if (label && label[0])
+		snprintf(line, sizeof(line), "#%03d  %s", index + 1, label);
+	else
+		snprintf(line, sizeof(line), "#%03d  (empty)", index + 1);
+	row = gtk_list_box_row_new();
+	lbl = gtk_label_new(line);
+	gtk_label_set_xalign(GTK_LABEL(lbl), 0);
+	gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), lbl);
+	g_object_set_data(G_OBJECT(row), "roam-index", GINT_TO_POINTER(index));
+	gtk_list_box_append(box, row);
+}
+
+static int row_roam_index(GtkListBoxRow *row)
+{
+	return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "roam-index"));
+}
+
+static int zone_members_contain(OptionalPage *page, int index)
+{
+	GtkWidget *child;
+
+	if (!page->zone_members)
+		return 0;
+	child = gtk_widget_get_first_child(GTK_WIDGET(page->zone_members));
+	while (child) {
+		if (GTK_IS_LIST_BOX_ROW(child) &&
+		    row_roam_index(GTK_LIST_BOX_ROW(child)) == index)
+			return 1;
+		child = gtk_widget_get_next_sibling(child);
+	}
+	return 0;
+}
+
+static int zone_member_count(OptionalPage *page)
+{
+	GtkWidget *child;
+	int n = 0;
+
+	if (!page->zone_members)
+		return 0;
+	child = gtk_widget_get_first_child(GTK_WIDGET(page->zone_members));
+	while (child) {
+		if (GTK_IS_LIST_BOX_ROW(child))
+			n++;
+		child = gtk_widget_get_next_sibling(child);
+	}
+	return n;
+}
+
+static const char *roam_channel_name(OptionalPage *page, int index, char *buf, size_t buf_sz)
+{
+	cJSON *arr, *item, *name;
+
+	buf[0] = '\0';
+	if (!page->root || index < 0)
+		return buf;
+	arr = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel");
+	if (!arr || !cJSON_IsArray(arr))
+		return buf;
+	item = cJSON_GetArrayItem(arr, index);
+	name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
+	if (name && cJSON_IsString(name) && name->valuestring)
+		snprintf(buf, buf_sz, "%s", name->valuestring);
+	return buf;
+}
+
+static int roam_channel_bit_set(OptionalPage *page, int index)
+{
+	cJSON *bmp, *bit;
+	char key[64];
+
+	bmp = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel bitmap");
+	if (!bmp || !cJSON_IsObject(bmp))
+		return 0;
+	snprintf(key, sizeof(key), "Roaming channel bit [%d]", index);
+	bit = cJSON_GetObjectItemCaseSensitive(bmp, key);
+	return bit && cJSON_IsNumber(bit) && bit->valuedouble != 0.0;
+}
+
+static void rebuild_zone_available(OptionalPage *page)
+{
+	cJSON *arr;
+	int n;
+	char namebuf[48];
+
+	clear_list_box(page->zone_available);
+	if (!page->root)
+		return;
+	arr = cJSON_GetObjectItemCaseSensitive(page->root, "Roaming channel");
+	if (!arr || !cJSON_IsArray(arr))
+		return;
+	n = cJSON_GetArraySize(arr);
+	for (int i = 0; i < n; i++) {
+		cJSON *item = cJSON_GetArrayItem(arr, i);
+		cJSON *name = item ? cJSON_GetObjectItemCaseSensitive(item, "Name") : NULL;
+		int named = name && cJSON_IsString(name) && name->valuestring &&
+			    name->valuestring[0];
+		if (zone_members_contain(page, i))
+			continue;
+		if (!named && !roam_channel_bit_set(page, i))
+			continue;
+		roam_channel_name(page, i, namebuf, sizeof(namebuf));
+		append_index_row(page->zone_available, i, namebuf);
+	}
+}
+
+static void on_zone_add(GtkButton *btn, gpointer data)
+{
+	OptionalPage *page = data;
+	GtkListBoxRow *row;
+	int idx;
+	char namebuf[48];
+	(void)btn;
+
+	if (!page->zone_available || !page->zone_members)
+		return;
+	row = gtk_list_box_get_selected_row(page->zone_available);
+	if (!row)
+		return;
+	idx = row_roam_index(row);
+	if (zone_members_contain(page, idx))
+		return;
+	if (zone_member_count(page) >= page->zone_max_members) {
+		cps_gtk_toast(page->st, "Roaming zone is full (64 members)");
+		return;
+	}
+	roam_channel_name(page, idx, namebuf, sizeof(namebuf));
+	append_index_row(page->zone_members, idx, namebuf);
+	rebuild_zone_available(page);
+}
+
+static void on_zone_remove(GtkButton *btn, gpointer data)
+{
+	OptionalPage *page = data;
+	GtkListBoxRow *row;
+	(void)btn;
+
+	if (!page->zone_members)
+		return;
+	row = gtk_list_box_get_selected_row(page->zone_members);
+	if (!row)
+		return;
+	gtk_list_box_remove(page->zone_members, GTK_WIDGET(row));
+	rebuild_zone_available(page);
+}
+
+static int count_zone_index_slots(cJSON *zone)
+{
+	int n = 0;
+	char key[64];
+
+	for (int i = 0; i < ROAM_ZONE_MAX_MEMBERS; i++) {
+		snprintf(key, sizeof(key), "Roaming channel index [%d]", i);
+		if (!cJSON_GetObjectItemCaseSensitive(zone, key))
+			break;
+		n++;
+	}
+	return n > 0 ? n : ROAM_ZONE_MAX_MEMBERS;
+}
+
+static void fill_roaming_zone_editor(OptionalPage *page, cJSON *zone, GtkWidget *host)
+{
+	GtkWidget *grid, *lists, *avail_box, *mem_box, *mid, *avail_scroll, *mem_scroll;
+	GtkWidget *add_btn, *rem_btn;
+	cJSON *name;
+	char key[64];
+	int maxm;
+
+	page->is_roaming_zone = 1;
+	maxm = count_zone_index_slots(zone);
+	page->zone_max_members = maxm;
+
+	grid = gtk_grid_new();
+	gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+	gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
+	gtk_box_append(GTK_BOX(host), grid);
+	gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Name"), 0, 0, 1, 1);
+	page->zone_name = GTK_ENTRY(gtk_entry_new());
+	gtk_entry_set_max_length(page->zone_name, 16);
+	gtk_widget_set_hexpand(GTK_WIDGET(page->zone_name), TRUE);
+	name = cJSON_GetObjectItemCaseSensitive(zone, "Name");
+	if (name && cJSON_IsString(name) && name->valuestring)
+		gtk_editable_set_text(GTK_EDITABLE(page->zone_name), name->valuestring);
+	gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(page->zone_name), 1, 0, 1, 1);
+
+	lists = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_widget_set_vexpand(lists, TRUE);
+	gtk_widget_set_hexpand(lists, TRUE);
+	gtk_box_append(GTK_BOX(host), lists);
+
+	avail_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	gtk_widget_set_hexpand(avail_box, TRUE);
+	gtk_widget_set_vexpand(avail_box, TRUE);
+	gtk_box_append(GTK_BOX(avail_box), gtk_label_new("Available roaming channels"));
+	avail_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(avail_scroll, TRUE);
+	gtk_widget_set_size_request(avail_scroll, 160, 180);
+	page->zone_available = GTK_LIST_BOX(gtk_list_box_new());
+	gtk_widget_add_css_class(GTK_WIDGET(page->zone_available), "boxed-list");
+	gtk_list_box_set_selection_mode(page->zone_available, GTK_SELECTION_SINGLE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(avail_scroll),
+				      GTK_WIDGET(page->zone_available));
+	gtk_box_append(GTK_BOX(avail_box), avail_scroll);
+	gtk_box_append(GTK_BOX(lists), avail_box);
+
+	mid = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+	gtk_widget_set_valign(mid, GTK_ALIGN_CENTER);
+	add_btn = gtk_button_new_with_label("Add →");
+	rem_btn = gtk_button_new_with_label("← Remove");
+	g_signal_connect(add_btn, "clicked", G_CALLBACK(on_zone_add), page);
+	g_signal_connect(rem_btn, "clicked", G_CALLBACK(on_zone_remove), page);
+	gtk_box_append(GTK_BOX(mid), add_btn);
+	gtk_box_append(GTK_BOX(mid), rem_btn);
+	gtk_box_append(GTK_BOX(lists), mid);
+
+	mem_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	gtk_widget_set_hexpand(mem_box, TRUE);
+	gtk_widget_set_vexpand(mem_box, TRUE);
+	gtk_box_append(GTK_BOX(mem_box), gtk_label_new("Zone members"));
+	mem_scroll = gtk_scrolled_window_new();
+	gtk_widget_set_vexpand(mem_scroll, TRUE);
+	gtk_widget_set_size_request(mem_scroll, 160, 180);
+	page->zone_members = GTK_LIST_BOX(gtk_list_box_new());
+	gtk_widget_add_css_class(GTK_WIDGET(page->zone_members), "boxed-list");
+	gtk_list_box_set_selection_mode(page->zone_members, GTK_SELECTION_SINGLE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(mem_scroll),
+				      GTK_WIDGET(page->zone_members));
+	gtk_box_append(GTK_BOX(mem_box), mem_scroll);
+	gtk_box_append(GTK_BOX(lists), mem_box);
+
+	for (int i = 0; i < maxm; i++) {
+		cJSON *idx_field;
+		int idx;
+		char namebuf[48];
+
+		snprintf(key, sizeof(key), "Roaming channel index [%d]", i);
+		idx_field = cJSON_GetObjectItemCaseSensitive(zone, key);
+		if (!idx_field || !cJSON_IsNumber(idx_field))
+			continue;
+		idx = (int)idx_field->valuedouble;
+		if (idx < 0 || idx >= ROAM_UNUSED)
+			continue;
+		roam_channel_name(page, idx, namebuf, sizeof(namebuf));
+		append_index_row(page->zone_members, idx, namebuf);
+	}
+	rebuild_zone_available(page);
+}
+
+static void apply_roaming_zone_to_object(OptionalPage *page, cJSON *zone)
+{
+	GtkWidget *child;
+	const char *text;
+	cJSON *name;
+	char key[64];
+	int slot = 0;
+	int maxm = page->zone_max_members > 0 ? page->zone_max_members : ROAM_ZONE_MAX_MEMBERS;
+
+	name = cJSON_GetObjectItemCaseSensitive(zone, "Name");
+	if (name && cJSON_IsString(name) && page->zone_name) {
+		text = gtk_editable_get_text(GTK_EDITABLE(page->zone_name));
+		cJSON_SetValuestring(name, text ? text : "");
+	}
+
+	child = page->zone_members
+			? gtk_widget_get_first_child(GTK_WIDGET(page->zone_members))
+			: NULL;
+	while (child && slot < maxm) {
+		if (GTK_IS_LIST_BOX_ROW(child)) {
+			int idx = row_roam_index(GTK_LIST_BOX_ROW(child));
+			cJSON *field;
+
+			snprintf(key, sizeof(key), "Roaming channel index [%d]", slot);
+			field = cJSON_GetObjectItemCaseSensitive(zone, key);
+			if (field && cJSON_IsNumber(field))
+				cJSON_SetNumberValue(field, idx);
+			slot++;
+		}
+		child = gtk_widget_get_next_sibling(child);
+	}
+	for (; slot < maxm; slot++) {
+		cJSON *field;
+		snprintf(key, sizeof(key), "Roaming channel index [%d]", slot);
+		field = cJSON_GetObjectItemCaseSensitive(zone, key);
+		if (field && cJSON_IsNumber(field))
+			cJSON_SetNumberValue(field, ROAM_UNUSED);
+	}
+}
+
 static void show_bank_item(OptionalPage *page, cJSON *arr, int index)
 {
 	GtkWidget *child;
 	cJSON *item;
+	guint sel;
+	const char *section_name = NULL;
 
 	if (!page->bank_detail)
 		return;
@@ -198,7 +517,14 @@ static void show_bank_item(OptionalPage *page, cJSON *arr, int index)
 			       gtk_label_new("Select a bank slot to edit."));
 		return;
 	}
-	fill_object_editors(page, item, page->bank_detail);
+
+	sel = gtk_drop_down_get_selected(page->section);
+	if (sel < (guint)page->nsections)
+		section_name = page->section_names[sel];
+	if (section_name && g_ascii_strcasecmp(section_name, "Roaming zone") == 0)
+		fill_roaming_zone_editor(page, item, page->bank_detail);
+	else
+		fill_object_editors(page, item, page->bank_detail);
 }
 
 static void on_bank_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
@@ -365,7 +691,7 @@ static void on_optional_apply(GtkButton *btn, gpointer data)
 
 	if (cJSON_IsArray(section)) {
 		cJSON *item;
-		if (page->bank_index < 0 || page->nfields == 0) {
+		if (page->bank_index < 0) {
 			cps_gtk_toast(st, "Select a bank slot to edit");
 			return;
 		}
@@ -374,9 +700,16 @@ static void on_optional_apply(GtkButton *btn, gpointer data)
 			cps_gtk_toast(st, "Invalid bank slot");
 			return;
 		}
-		apply_fields_to_object(page, item);
+		if (page->is_roaming_zone) {
+			apply_roaming_zone_to_object(page, item);
+		} else {
+			if (page->nfields == 0) {
+				cps_gtk_toast(st, "Select a bank slot to edit");
+				return;
+			}
+			apply_fields_to_object(page, item);
+		}
 		sync_roaming_bitmap(page, page->section_names[sel], page->bank_index);
-		/* Refresh list label for this slot. */
 		if (page->bank_list) {
 			GtkListBoxRow *row =
 				gtk_list_box_get_row_at_index(page->bank_list, page->bank_index);
@@ -521,8 +854,8 @@ void cps_gtk_optional_reload(AppState *st)
 
 	hint = gtk_label_new(
 		"AnyTone radio settings (General, Boot, APRS, GPS, roaming, …). "
-		"Pick a section; bank sections (e.g. Roaming channel) use a slot list "
-		"plus Apply. Roaming bitmaps update when you Apply a bank slot.");
+		"Bank sections use a slot list plus Apply. Roaming zones use a dual-list "
+		"of roaming channels; bitmaps update on Apply.");
 	gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
 	gtk_widget_set_margin_bottom(hint, 8);
 	gtk_box_append(GTK_BOX(st->optional_host), hint);
