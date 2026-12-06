@@ -38,7 +38,7 @@ Each backend implements the hooks it needs (unimplemented hooks may be `NULL`):
 | `open` / `close` | Session on a device path |
 | `identify` | Model / FW string |
 | `read_all` / `write_all` | Full codeplug with progress |
-| `read_parts` / `write_parts` | Selective I/O (`CPS_IO_*`; AnyTone) |
+| `read_parts` / `write_parts` | Selective I/O (`CPS_IO_*`; AnyTone read/write, TYT/OpenGD77 write) |
 | `import_file` / `export_file` | Native dump formats (`.atcp`, `.h3cp`, …) |
 | `get_model` / `put_model` | Structured JSON document |
 | Channel / zone / contact / … getters-setters | Capability editors |

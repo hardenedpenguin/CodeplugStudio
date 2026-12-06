@@ -1,5 +1,8 @@
+#define _DEFAULT_SOURCE
+
 #include "cps_backend.h"
 #include "cps_serial.h"
+#include "cps_talkgroups.h"
 #include "cps_userdb.h"
 #include "cps_version.h"
 
@@ -8,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 static void usage(const char *argv0)
 {
@@ -17,14 +21,22 @@ static void usage(const char *argv0)
 		"  %s backends                         List radio backends\n"
 		"  %s detect                           Probe USB ports per backend\n"
 		"  %s dump -o FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,rfcp,d32cp,g73cp,d18cp,rtxc,orxcp} [-d DEV] [-b BACKEND] [--no-contacts]\n"
-		"  %s restore -i FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,rfcp,d32cp,g73cp,d18cp,rtxc,orxcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts]\n"
+		"  %s restore -i FILE.{h3cp,atcp,tytcp,rdcp,ogdcp,rfcp,d32cp,g73cp,d18cp,rtxc,orxcp} [-d DEV] [-b BACKEND] [--force] [--no-contacts] [--verify]\n"
 		"  %s export -i FILE.{h3cp,atcp} -o FILE.json [-b BACKEND]\n"
 		"  %s import -i FILE.json -o FILE.{h3cp,atcp} [-b BACKEND]\n"
 		"  %s identify [-d DEV] [-b BACKEND]   Ping / identify radio\n"
 		"  %s callsign-db [-i users.json] [-d DEV] [-b BACKEND]\n"
 		"                 [--fetch] [--fetch-only] [--limit N] [--near ID] [--country NAME]\n"
 		"                                      Encode + write callsign DB\n"
-		"                                      (AnyTone / TYT UV380 / OpenGD77 / RF / DM-32UV)\n"
+		"                                      (AnyTone / TYT / OpenGD77 / RF / DM-32 / GD-77)\n"
+		"  %s import-tg [-i FILE.json|.csv] -o DUMP [--fetch] [--limit N] [-b BACKEND]\n"
+		"                                      Import BrandMeister/CSV talkgroups as group contacts\n"
+		"  %s copy-contacts -i SRC.dump -o DST.dump [-b BACKEND]\n"
+		"                                      Copy contacts into another dump (same family)\n"
+		"  %s copy-channels -i SRC.dump -o DST.dump [-b BACKEND]\n"
+		"                                      Overwrite destination channels from source\n"
+		"  %s copy-zones -i SRC.dump -o DST.dump [-b BACKEND]\n"
+		"                                      Overwrite destination zones from source\n"
 		"  %s ui                               Launch GTK frontend\n"
 		"  %s version                          Print version\n"
 		"  %s help                             This help\n\n"
@@ -32,8 +44,9 @@ static void usage(const char *argv0)
 		"(.h3cp→nicfw, .atcp→anytone, .tytcp/.rdt→tyt, .rdcp→radioddity, "
 		".ogdcp→opengd77, .rfcp→radiofoundry, .d32cp→dm32uv, .g73cp→gd73,\n"
 		".d18cp→dr1801uv, .rtxc/.orxcp→openrtx).\n"
-		"--no-contacts skips the digital contact DB on AnyTone read/write "
-		"(faster; leaves radio contacts unchanged on write).\n"
+		"--no-contacts skips writing the digital contact DB on AnyTone / TYT / "
+		"OpenGD77 restore (leaves radio contacts unchanged).\n"
+		"--verify re-reads the radio after restore and compares to the written image.\n"
 		"Without -i, callsign-db uses the XDG cache "
 		"(~/.local/share/codeplug-studio/users.json), downloading from\n"
 		"radioid.net when missing or older than 7 days. --fetch forces a "
@@ -41,7 +54,7 @@ static void usage(const char *argv0)
 		"--country filters before capacity clip (e.g. usa, germany, 'United States').\n"
 		"Radio capacity is reported; oversized selections are clipped to the device max.\n",
 		CPS_APP_NAME, CPS_VERSION, argv0, argv0, argv0, argv0, argv0, argv0,
-		argv0, argv0, argv0, argv0, argv0);
+		argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0, argv0);
 }
 
 static const char *backend_for_path(const char *path)
@@ -227,11 +240,45 @@ static int cmd_dump(const char *backend_id, const char *device, const char *out_
 	return 0;
 }
 
+static int files_identical(const char *a, const char *b)
+{
+	FILE *fa, *fb;
+	unsigned char ba[8192], bb[8192];
+	size_t na, nb;
+
+	fa = fopen(a, "rb");
+	fb = fopen(b, "rb");
+	if (!fa || !fb) {
+		if (fa)
+			fclose(fa);
+		if (fb)
+			fclose(fb);
+		return 0;
+	}
+	for (;;) {
+		na = fread(ba, 1, sizeof(ba), fa);
+		nb = fread(bb, 1, sizeof(bb), fb);
+		if (na != nb || memcmp(ba, bb, na) != 0) {
+			fclose(fa);
+			fclose(fb);
+			return 0;
+		}
+		if (na == 0)
+			break;
+	}
+	fclose(fa);
+	fclose(fb);
+	return 1;
+}
+
 static int cmd_restore(const char *backend_id, const char *device, const char *in_path,
-		       int force, int no_contacts)
+		       int force, int no_contacts, int verify)
 {
 	char dev[128];
 	char err[320];
+	char exp_path[] = "/tmp/cps-verify-exp-XXXXXX";
+	char act_path[] = "/tmp/cps-verify-act-XXXXXX";
+	int exp_fd = -1, act_fd = -1;
 	struct cps_session *s = NULL;
 	const struct cps_backend *b;
 	const char *id = backend_id;
@@ -277,6 +324,76 @@ static int cmd_restore(const char *backend_id, const char *device, const char *i
 		return 1;
 	}
 	printf("Restored %s\n", in_path);
+
+	if (!verify) {
+		b->close(s);
+		return 0;
+	}
+
+	/* Snapshot intended radio image. For --no-contacts on backends that
+	 * selectively skip contact banks (AnyTone), sync those banks from the
+	 * radio first so the expected dump matches what was left unchanged. */
+	if (no_contacts && b->read_parts) {
+		fprintf(stderr, "Verify: syncing radio contacts into expected image...\n");
+		if (b->read_parts(s, CPS_IO_CONTACTS, progress_stderr, NULL) != 0) {
+			fprintf(stderr, "verify failed: could not sync contacts\n");
+			b->close(s);
+			return 1;
+		}
+	}
+
+	exp_fd = mkstemp(exp_path);
+	act_fd = mkstemp(act_path);
+	if (exp_fd < 0 || act_fd < 0) {
+		fprintf(stderr, "verify failed: mkstemp\n");
+		if (exp_fd >= 0) {
+			close(exp_fd);
+			unlink(exp_path);
+		}
+		if (act_fd >= 0) {
+			close(act_fd);
+			unlink(act_path);
+		}
+		b->close(s);
+		return 1;
+	}
+	close(exp_fd);
+	close(act_fd);
+
+	if (b->export_file(s, exp_path) != 0) {
+		fprintf(stderr, "verify failed: export expected image\n");
+		unlink(exp_path);
+		unlink(act_path);
+		b->close(s);
+		return 1;
+	}
+
+	fprintf(stderr, "Verify: reading back from radio...\n");
+	if (!b->read_all || b->read_all(s, progress_stderr, NULL) != 0) {
+		fprintf(stderr, "verify failed: read-back\n");
+		unlink(exp_path);
+		unlink(act_path);
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, act_path) != 0) {
+		fprintf(stderr, "verify failed: export actual image\n");
+		unlink(exp_path);
+		unlink(act_path);
+		b->close(s);
+		return 1;
+	}
+
+	if (!files_identical(exp_path, act_path)) {
+		fprintf(stderr, "verify FAILED: radio contents differ from written image\n");
+		unlink(exp_path);
+		unlink(act_path);
+		b->close(s);
+		return 1;
+	}
+	unlink(exp_path);
+	unlink(act_path);
+	printf("Verified OK\n");
 	b->close(s);
 	return 0;
 }
@@ -404,6 +521,362 @@ static int cmd_export(const char *backend_id, const char *in_path, const char *o
 	return 0;
 }
 
+static int cmd_import_tg(const char *backend_id, const char *in_path, const char *out_path,
+			 size_t limit, int fetch)
+{
+	char unused[8] = "";
+	char cache[512];
+	const char *tg_path = in_path;
+	struct cps_session *s = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_talkgroup_db db;
+	int n;
+
+	if (!out_path || !out_path[0]) {
+		fprintf(stderr, "import-tg requires -o DUMP\n");
+		return 1;
+	}
+	if (!tg_path || !tg_path[0] || fetch) {
+		if (cps_tg_ensure(cache, sizeof(cache), fetch, -1, progress_stderr, NULL) !=
+		    0)
+			return 1;
+		fputc('\n', stderr);
+		tg_path = cache;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b)
+		return 1;
+	if (!b->list_contacts || !b->put_contact || !b->import_file || !b->export_file) {
+		fprintf(stderr, "backend %s cannot import talkgroups into a dump\n", b->id);
+		return 1;
+	}
+	cps_tg_init(&db);
+	if (cps_tg_load_file(&db, tg_path) != 0) {
+		fprintf(stderr, "failed to load talkgroups from %s\n", tg_path);
+		return 1;
+	}
+	if (b->open(&s, "-") != 0) {
+		cps_tg_free(&db);
+		return 1;
+	}
+	if (b->import_file(s, out_path) != 0) {
+		fprintf(stderr, "failed to open dump %s\n", out_path);
+		b->close(s);
+		cps_tg_free(&db);
+		return 1;
+	}
+	n = cps_tg_import_contacts(s, &db, limit);
+	cps_tg_free(&db);
+	if (n < 0) {
+		b->close(s);
+		return 1;
+	}
+	if (b->export_file(s, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(s);
+		return 1;
+	}
+	printf("Imported %d talkgroups into %s\n", n, out_path);
+	b->close(s);
+	return 0;
+}
+
+static int cmd_copy_contacts(const char *backend_id, const char *in_path,
+			     const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *src = NULL, *dst = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_contact *list = NULL;
+	struct cps_talkgroup_db as_tg;
+	int n, i, imported;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "copy-contacts requires -i SRC -o DST\n");
+		return 1;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b || !b->list_contacts || !b->put_contact)
+		return 1;
+	if (b->open(&src, "-") != 0 || b->import_file(src, in_path) != 0) {
+		fprintf(stderr, "failed to open source %s\n", in_path);
+		if (src)
+			b->close(src);
+		return 1;
+	}
+	if (b->open(&dst, "-") != 0 || b->import_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to open destination %s\n", out_path);
+		b->close(src);
+		if (dst)
+			b->close(dst);
+		return 1;
+	}
+
+	list = calloc(10000, sizeof(*list));
+	if (!list) {
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	n = b->list_contacts(src, list, 10000);
+	if (n < 0) {
+		free(list);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+
+	/* Reuse talkgroup import path for group+private: put as-is via temp TG list
+	 * only for groups; for all contacts, put directly skipping duplicate IDs. */
+	cps_tg_init(&as_tg);
+	for (i = 0; i < n; i++) {
+		struct cps_talkgroup tg;
+		if (list[i].type != 1 || list[i].id == 0)
+			continue;
+		memset(&tg, 0, sizeof(tg));
+		tg.id = list[i].id;
+		snprintf(tg.name, sizeof(tg.name), "%s", list[i].name);
+		/* grow via import helper below — collect into db */
+		{
+			struct cps_talkgroup *items;
+			size_t cap = as_tg.cap ? as_tg.cap : 64;
+			if (as_tg.count + 1 > as_tg.cap) {
+				while (cap < as_tg.count + 1)
+					cap *= 2;
+				items = realloc(as_tg.items, cap * sizeof(*items));
+				if (!items)
+					break;
+				as_tg.items = items;
+				as_tg.cap = cap;
+			}
+			as_tg.items[as_tg.count++] = tg;
+		}
+	}
+	imported = cps_tg_import_contacts(dst, &as_tg, 0);
+	/* Also copy private contacts not already present. */
+	{
+		struct cps_contact *have = calloc(10000, sizeof(*have));
+		int nh = 0, added = 0;
+		unsigned char used[10001];
+
+		memset(used, 0, sizeof(used));
+		if (have)
+			nh = b->list_contacts(dst, have, 10000);
+		if (nh < 0)
+			nh = 0;
+		for (i = 0; i < nh; i++) {
+			if (have[i].number >= 1 && have[i].number <= 10000)
+				used[have[i].number] = 1;
+		}
+		for (i = 0; i < n; i++) {
+			int j, found = 0, slot = 1;
+			if (list[i].type == 1)
+				continue; /* already via TG import */
+			for (j = 0; j < nh; j++) {
+				if (have[j].id == list[i].id &&
+				    have[j].type == list[i].type) {
+					found = 1;
+					break;
+				}
+			}
+			if (found)
+				continue;
+			while (slot <= 10000 && used[slot])
+				slot++;
+			if (slot > 10000)
+				break;
+			{
+				struct cps_contact c = list[i];
+				c.number = slot;
+				if (b->put_contact(dst, &c) == 0) {
+					used[slot] = 1;
+					added++;
+				}
+			}
+		}
+		if (imported < 0)
+			imported = 0;
+		imported += added;
+		free(have);
+	}
+	cps_tg_free(&as_tg);
+	free(list);
+
+	if (b->export_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	printf("Copied contacts into %s (%d new)\n", out_path, imported < 0 ? 0 : imported);
+	b->close(src);
+	b->close(dst);
+	return 0;
+}
+
+static int open_dump_pair(const struct cps_backend *b, const char *in_path,
+			  const char *out_path, struct cps_session **src_out,
+			  struct cps_session **dst_out)
+{
+	struct cps_session *src = NULL, *dst = NULL;
+
+	if (b->open(&src, "-") != 0 || b->import_file(src, in_path) != 0) {
+		fprintf(stderr, "failed to open source %s\n", in_path);
+		if (src)
+			b->close(src);
+		return -1;
+	}
+	if (b->open(&dst, "-") != 0 || b->import_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to open destination %s\n", out_path);
+		b->close(src);
+		if (dst)
+			b->close(dst);
+		return -1;
+	}
+	*src_out = src;
+	*dst_out = dst;
+	return 0;
+}
+
+static int cmd_copy_channels(const char *backend_id, const char *in_path,
+			     const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *src = NULL, *dst = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_channel *list = NULL;
+	int n, i, wrote = 0;
+	const size_t cap = 4096;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "copy-channels requires -i SRC -o DST\n");
+		return 1;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b || !b->list_channels || !b->put_channel)
+		return 1;
+	if (open_dump_pair(b, in_path, out_path, &src, &dst) != 0)
+		return 1;
+
+	list = calloc(cap, sizeof(*list));
+	if (!list) {
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	n = b->list_channels(src, list, cap);
+	if (n < 0) {
+		free(list);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		if (list[i].empty)
+			continue;
+		if (b->put_channel(dst, &list[i]) == 0)
+			wrote++;
+	}
+	free(list);
+
+	if (b->export_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	printf("Copied %d channels into %s\n", wrote, out_path);
+	b->close(src);
+	b->close(dst);
+	return 0;
+}
+
+static int cmd_copy_zones(const char *backend_id, const char *in_path,
+			  const char *out_path)
+{
+	char unused[8] = "";
+	struct cps_session *src = NULL, *dst = NULL;
+	const struct cps_backend *b;
+	const char *id = backend_id;
+	struct cps_zone *list = NULL;
+	int n, i, wrote = 0;
+	const size_t cap = 512;
+
+	if (!in_path || !in_path[0] || !out_path || !out_path[0]) {
+		fprintf(stderr, "copy-zones requires -i SRC -o DST\n");
+		return 1;
+	}
+	if (!id || !id[0]) {
+		id = backend_for_path(out_path);
+		if (!id)
+			id = backend_for_path(in_path);
+		if (!id)
+			id = "anytone";
+	}
+	b = pick_backend(id, unused, sizeof(unused), 0);
+	if (!b || !b->list_zones || !b->put_zone)
+		return 1;
+	if (open_dump_pair(b, in_path, out_path, &src, &dst) != 0)
+		return 1;
+
+	list = calloc(cap, sizeof(*list));
+	if (!list) {
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	n = b->list_zones(src, list, cap);
+	if (n < 0) {
+		free(list);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	for (i = 0; i < n; i++) {
+		struct cps_zone z = list[i];
+		if (b->get_zone) {
+			if (b->get_zone(src, list[i].number, &z) != 0)
+				continue;
+		}
+		if (b->put_zone(dst, &z) == 0)
+			wrote++;
+	}
+	free(list);
+
+	if (b->export_file(dst, out_path) != 0) {
+		fprintf(stderr, "failed to save %s\n", out_path);
+		b->close(src);
+		b->close(dst);
+		return 1;
+	}
+	printf("Copied %d zones into %s\n", wrote, out_path);
+	b->close(src);
+	b->close(dst);
+	return 0;
+}
+
 static int cmd_import(const char *backend_id, const char *in_path, const char *out_path)
 {
 	char unused[8] = "";
@@ -469,6 +942,7 @@ int main(int argc, char **argv)
 	const char *country = NULL;
 	int force = 0;
 	int no_contacts = 0;
+	int verify = 0;
 
 	if (strcmp(cmd, "help") == 0 || strcmp(cmd, "-h") == 0 ||
 	    strcmp(cmd, "--help") == 0) {
@@ -488,7 +962,9 @@ int main(int argc, char **argv)
 
 	if (strcmp(cmd, "dump") == 0 || strcmp(cmd, "restore") == 0 ||
 	    strcmp(cmd, "export") == 0 || strcmp(cmd, "import") == 0 ||
-	    strcmp(cmd, "identify") == 0 || strcmp(cmd, "callsign-db") == 0) {
+	    strcmp(cmd, "identify") == 0 || strcmp(cmd, "callsign-db") == 0 ||
+	    strcmp(cmd, "import-tg") == 0 || strcmp(cmd, "copy-contacts") == 0 ||
+	    strcmp(cmd, "copy-channels") == 0 || strcmp(cmd, "copy-zones") == 0) {
 		size_t limit = 0;
 		uint32_t near_id = 0;
 		int fetch = 0;
@@ -500,6 +976,7 @@ int main(int argc, char **argv)
 			{ "output", required_argument, 0, 'o' },
 			{ "force", no_argument, 0, 'f' },
 			{ "no-contacts", no_argument, 0, 'n' },
+			{ "verify", no_argument, 0, 'V' },
 			{ "limit", required_argument, 0, 'l' },
 			{ "near", required_argument, 0, 'N' },
 			{ "country", required_argument, 0, 'C' },
@@ -509,7 +986,7 @@ int main(int argc, char **argv)
 		};
 		optind = 2;
 		int c;
-		while ((c = getopt_long(argc, argv, "d:b:i:o:fnl:N:C:FO", longopts,
+		while ((c = getopt_long(argc, argv, "d:b:i:o:fnVl:N:C:FO", longopts,
 					NULL)) != -1) {
 			switch (c) {
 			case 'd':
@@ -529,6 +1006,9 @@ int main(int argc, char **argv)
 				break;
 			case 'n':
 				no_contacts = 1;
+				break;
+			case 'V':
+				verify = 1;
 				break;
 			case 'l':
 				limit = (size_t)strtoul(optarg, NULL, 10);
@@ -554,7 +1034,8 @@ int main(int argc, char **argv)
 		if (strcmp(cmd, "dump") == 0)
 			return cmd_dump(backend_id, device, out_path, no_contacts);
 		if (strcmp(cmd, "restore") == 0)
-			return cmd_restore(backend_id, device, in_path, force, no_contacts);
+			return cmd_restore(backend_id, device, in_path, force, no_contacts,
+					   verify);
 		if (strcmp(cmd, "export") == 0)
 			return cmd_export(backend_id, in_path, out_path);
 		if (strcmp(cmd, "import") == 0)
@@ -564,6 +1045,14 @@ int main(int argc, char **argv)
 		if (strcmp(cmd, "callsign-db") == 0)
 			return cmd_callsign_db(backend_id, device, in_path, limit, near_id,
 					       country, fetch, fetch_only);
+		if (strcmp(cmd, "import-tg") == 0)
+			return cmd_import_tg(backend_id, in_path, out_path, limit, fetch);
+		if (strcmp(cmd, "copy-contacts") == 0)
+			return cmd_copy_contacts(backend_id, in_path, out_path);
+		if (strcmp(cmd, "copy-channels") == 0)
+			return cmd_copy_channels(backend_id, in_path, out_path);
+		if (strcmp(cmd, "copy-zones") == 0)
+			return cmd_copy_zones(backend_id, in_path, out_path);
 	}
 
 	fprintf(stderr, "Unknown command: %s\n", cmd);

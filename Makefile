@@ -8,7 +8,7 @@ LIBS    ?= -lm -pthread
 BIN = codeplug-studio
 
 COMMON_SRCS = common/src/cps_util.c common/src/cps_serial.c common/src/cps_backends.c \
-	common/src/cps_userdb.c
+	common/src/cps_userdb.c common/src/cps_http.c common/src/cps_talkgroups.c
 NICFW_SRCS = backends/nicfw/backend.c \
 	backends/nicfw/protocol.c \
 	backends/nicfw/eeprom.c \
@@ -36,7 +36,8 @@ RADIODDITY_SRCS = backends/radioddity/backend.c \
 	backends/radioddity/protocol.c \
 	backends/radioddity/image.c \
 	backends/radioddity/codeplug.c \
-	backends/radioddity/util.c
+	backends/radioddity/util.c \
+	backends/radioddity/callsigndb.c
 OPENGD77_SRCS = backends/opengd77/backend.c \
 	backends/opengd77/protocol.c \
 	backends/opengd77/image.c \

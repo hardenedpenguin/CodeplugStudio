@@ -1,4 +1,5 @@
 #include "app.h"
+#include "cps_talkgroups.h"
 #include "table.h"
 
 #include <stdio.h>
@@ -26,6 +27,7 @@ typedef struct {
 static void contact_detail_clear(ContactEdit *ctx);
 static void contact_detail_load(ContactEdit *ctx, const struct cps_contact *c);
 static void select_contact_number(GtkListBox *list, int number);
+void cps_gtk_contacts_reload(AppState *st);
 
 static void free_contact_edit(gpointer data)
 {
@@ -483,6 +485,111 @@ static void on_add_contact(GtkButton *btn, gpointer data)
 	cps_gtk_toast(st, "New contact pending — edit fields and click Apply");
 }
 
+static void import_tg_file_chosen(GObject *src, GAsyncResult *res, gpointer data)
+{
+	AppState *st = data;
+	GFile *file;
+	char *path;
+	struct cps_talkgroup_db db;
+	int n;
+
+	file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(src), res, NULL);
+	if (!file)
+		return;
+	path = g_file_get_path(file);
+	g_object_unref(file);
+	if (!path)
+		return;
+
+	cps_tg_init(&db);
+	if (cps_tg_load_file(&db, path) != 0) {
+		cps_gtk_toast(st, "Could not load talkgroup file");
+		g_free(path);
+		return;
+	}
+	g_free(path);
+	n = cps_tg_import_contacts(st->session, &db, 0);
+	cps_tg_free(&db);
+	if (n < 0) {
+		cps_gtk_toast(st, "Talkgroup import failed");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_contacts_reload(st);
+	cps_gtk_set_status(st, "Imported %d talkgroups", n);
+	cps_gtk_toast(st, "Talkgroups imported");
+}
+
+static void import_tg_dialog_done(AdwAlertDialog *dlg, GAsyncResult *res, gpointer data)
+{
+	AppState *st = data;
+	const char *resp = adw_alert_dialog_choose_finish(dlg, res);
+	char cache[512];
+	struct cps_talkgroup_db db;
+	int n;
+
+	if (!resp)
+		return;
+	if (strcmp(resp, "file") == 0) {
+		GtkFileDialog *fd = gtk_file_dialog_new();
+		GtkFileFilter *filt = gtk_file_filter_new();
+		gtk_file_dialog_set_title(fd, "Talkgroups JSON/CSV");
+		gtk_file_filter_set_name(filt, "Talkgroups");
+		gtk_file_filter_add_pattern(filt, "*.json");
+		gtk_file_filter_add_pattern(filt, "*.csv");
+		gtk_file_dialog_set_default_filter(fd, filt);
+		gtk_file_dialog_open(fd, GTK_WINDOW(st->win), NULL, import_tg_file_chosen,
+				     st);
+		return;
+	}
+	if (strcmp(resp, "fetch") != 0 && strcmp(resp, "cache") != 0)
+		return;
+
+	if (cps_tg_ensure(cache, sizeof(cache), strcmp(resp, "fetch") == 0, -1, NULL,
+			  NULL) != 0) {
+		cps_gtk_toast(st, "Could not download BrandMeister talkgroups");
+		return;
+	}
+	cps_tg_init(&db);
+	if (cps_tg_load_json(&db, cache) != 0) {
+		cps_gtk_toast(st, "Could not parse talkgroup cache");
+		return;
+	}
+	n = cps_tg_import_contacts(st->session, &db, 0);
+	cps_tg_free(&db);
+	if (n < 0) {
+		cps_gtk_toast(st, "Talkgroup import failed");
+		return;
+	}
+	cps_gtk_set_dirty(st, 1);
+	cps_gtk_contacts_reload(st);
+	cps_gtk_set_status(st, "Imported %d talkgroups", n);
+	cps_gtk_toast(st, "Talkgroups imported");
+}
+
+static void on_import_talkgroups(GtkButton *btn, gpointer data)
+{
+	AppState *st = data;
+	AdwDialog *dlg;
+	(void)btn;
+
+	if (!st->session || !st->session->backend || !st->session->backend->put_contact)
+		return;
+	dlg = adw_alert_dialog_new("Import talkgroups",
+				   "Add BrandMeister talkgroups as DMR group contacts "
+				   "(skips IDs already present).");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "cancel", "Cancel");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "cache", "Use cache");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "fetch", "Download");
+	adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dlg), "file", "Choose file…");
+	adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dlg), "fetch",
+						 ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dlg), "fetch");
+	adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dlg), "cancel");
+	adw_alert_dialog_choose(ADW_ALERT_DIALOG(dlg), GTK_WIDGET(st->win), NULL,
+				(GAsyncReadyCallback)import_tg_dialog_done, st);
+}
+
 void cps_gtk_contacts_reload(AppState *st)
 {
 	GtkWidget *child, *scroller, *list, *toolbar, *add, *paned, *right;
@@ -523,11 +630,14 @@ void cps_gtk_contacts_reload(AppState *st)
 	toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 	gtk_widget_set_margin_bottom(toolbar, 8);
 	if (st->session->backend->put_contact) {
-		GtkWidget *up, *down, *hint;
+		GtkWidget *up, *down, *hint, *imp;
 		add = gtk_button_new_with_label("Add contact");
 		gtk_widget_add_css_class(add, "suggested-action");
 		g_signal_connect(add, "clicked", G_CALLBACK(on_add_contact), st);
 		gtk_box_append(GTK_BOX(toolbar), add);
+		imp = gtk_button_new_with_label("Import talkgroups");
+		g_signal_connect(imp, "clicked", G_CALLBACK(on_import_talkgroups), st);
+		gtk_box_append(GTK_BOX(toolbar), imp);
 		up = gtk_button_new_with_label("Move up");
 		down = gtk_button_new_with_label("Move down");
 		hint = gtk_label_new("or drag rows");

@@ -34,7 +34,9 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   `d6x2uv2.json` (General Settings / APRS / extension / AES·ARC4 from qdmr;
   D168UV still uses `d878uv_v4.00.json`).
 - Selective I/O (`read_parts` / `write_parts`, `CPS_IO_*`) can skip digital
-  contacts (`CPS_IO_BASIC` / CLI `--no-contacts`).
+  contacts (`CPS_IO_BASIC` / CLI `--no-contacts`). TYT DFU and OpenGD77 also
+  implement `write_parts` by reading the radio contact region first so a
+  full-image write leaves the on-radio contact DB unchanged.
 - Callsign / user DB upload (`CPS_CAP_CALLSIGN_DB`): encode radioid.net
   `users.json` and write outside the codeplug image. D868/D878UV use the 200k
   layout; D878UV2 / D578 / D168 / D6X2UV2 use the 500k layout. Also on TYT
@@ -56,12 +58,26 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
 - Callsign DB (`CPS_CAP_CALLSIGN_DB`): UV380-family only (not MD-380/390).
   Index + entries @`0x200000` (max ~122k × `0x78`), DFU erase/write. Same
   CLI/GTK path as AnyTone (`callsign-db` / Callsigns).
+- Selective restore (`write_parts` / `--no-contacts`): reads the contact region
+  from the radio into the outbound image before the full DFU write.
 
 ### Radioddity GD-77 / RD-5R
 
 - Contacts/zones/scan/RX groups decode from the same dump segments as channels
   (qdmr layouts; GD-77 ↔ RD-5R swap contacts vs scan-list addresses).
 - Prefer edit-existing dumps — RD-5R cannot be built from a blank image reliably.
+- Callsign DB (GD-77): HID banks 3/4, `ID-V001` header, up to 10920 × 12-byte
+  entries (call only). Same `callsign-db` CLI / GTK Callsigns path.
+
+### Talkgroups / contacts tools
+
+- `import-tg [-i FILE.json|.csv] -o DUMP [--fetch] [--limit N]`: BrandMeister
+  talkgroup object JSON or `id,name` CSV → new group contacts (skips existing IDs).
+- GTK Contacts → “Import talkgroups” (cache / download / file).
+- `copy-contacts -i SRC -o DST`: append missing contacts between same-family dumps.
+- `copy-channels` / `copy-zones`: overwrite destination channels or zones from a
+  source dump (same family / backend).
+- `restore --verify`: after write, re-read the radio and compare dump images.
 
 ### OpenGD77 / OpenUV380 / OpenMD9600 / OpenDM1701
 
@@ -75,6 +91,8 @@ udev rules: [`udev/69-codeplug-studio.rules`](../udev/69-codeplug-studio.rules).
   `RadioFoundry` (those go to the `radiofoundry` backend).
 - Callsign DB: compressed 6-bit FLASH user DB (GD77 @`0x30000` / UV380
   @`0x50000`); dual segment when needed. CLI/GTK `callsign-db` / Callsigns.
+- Selective restore (`write_parts` / `--no-contacts`): reads FLASH contacts
+  from the radio into the image before writing all segments.
 
 ### RadioFoundry
 

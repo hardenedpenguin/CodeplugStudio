@@ -282,6 +282,66 @@ static int ogd_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return write_segments(&priv->dev, &priv->image, cb, ud);
 }
 
+static uint32_t ogd_contacts_addr(const struct ogd_image *img)
+{
+	return img->layout == OGD_LAYOUT_UV380 ? OGD_ADDR_CONTACTS_UV380
+					       : OGD_ADDR_CONTACTS_GD77;
+}
+
+static int ogd_preserve_contacts_from_radio(struct ogd_priv *priv)
+{
+	uint32_t addr;
+	size_t nbytes;
+	uint8_t *buf, *dst;
+	enum ogd_bank bank = OGD_FLASH;
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	addr = ogd_contacts_addr(&priv->image);
+	nbytes = (size_t)OGD_NUM_CONTACTS * OGD_CONTACT_SIZE;
+	if ((addr % OGD_BLOCK) != 0 || (nbytes % OGD_BLOCK) != 0)
+		return -1;
+	dst = ogd_image_ptr_mut(&priv->image, OGD_MEM_FLASH, addr, (uint32_t)nbytes);
+	if (!dst)
+		return -1;
+	buf = malloc(nbytes);
+	if (!buf)
+		return -1;
+	if (ogd_cps_begin_read(&priv->dev) != 0) {
+		free(buf);
+		return -1;
+	}
+	if (ogd_read_blocks(&priv->dev, bank, addr, buf, (int)nbytes) != 0) {
+		(void)ogd_cps_end(&priv->dev);
+		free(buf);
+		return -1;
+	}
+	if (ogd_cps_end(&priv->dev) != 0) {
+		free(buf);
+		return -1;
+	}
+	memcpy(dst, buf, nbytes);
+	free(buf);
+	return 0;
+}
+
+static int ogd_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			   void *ud)
+{
+	struct ogd_priv *priv = ogd_priv(s);
+
+	if (!priv || priv->dev.fd < 0 || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "opengd77: preserving radio contact DB (--no-contacts)\n");
+		if (ogd_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "opengd77: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return ogd_write_all(s, cb, ud);
+}
+
 static int ogd_import_file(struct cps_session *s, const char *path)
 {
 	struct ogd_priv *priv = ogd_priv(s);
@@ -498,6 +558,7 @@ const struct cps_backend cps_backend_opengd77 = {
 	.identify = ogd_identify,
 	.read_all = ogd_read_all,
 	.write_all = ogd_write_all,
+	.write_parts = ogd_write_parts,
 	.import_file = ogd_import_file,
 	.export_file = ogd_export_file,
 	.write_allowed = ogd_write_allowed,

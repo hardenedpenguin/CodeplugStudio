@@ -13,7 +13,7 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 | Version | `0.1.3` (`common/include/cps_version.h`) |
 | Upstream sources | GitHub `AnyTone_CPS` / `NicFW_CPS` (layouts also from qdmr); local checkouts optional |
 | Remote | https://github.com/hardenedpenguin/CodeplugStudio |
-| Last milestone | radioid.net users.json fetch + XDG cache |
+| Last milestone | Talkgroup import + GD-77 callsign DB + copy-contacts |
 
 ## Done
 
@@ -37,6 +37,9 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Optional settings (schema)** — APRS/GPS/Boot/… section editor via JSON schema
 - [x] **Capability-gated tabs** — ViewStack pages hidden when backend lacks the feature
 - [x] **AnyTone selective I/O** — skip digital contacts on Read/Write (`CPS_IO_BASIC` / `--no-contacts`)
+- [x] **TYT / OpenGD77 selective I/O** — `--no-contacts` preserves radio contact banks on restore (`write_parts`)
+- [x] **Post-write verify** — CLI `restore --verify` re-reads and compares dump images
+- [x] **copy-channels / copy-zones** — merge channels or zones between same-family dumps
 - [x] **TYT/Retevis backend (UV380 family)** — DFU read/write, channels/contacts/zones, `.tytcp`
 - [x] **TYT scan lists / RX groups / radio ID** + official `.rdt` import/export
 - [x] **TYT general settings** — mic/VOX/backlight/tones/power-save/key-lock via Settings tab
@@ -95,17 +98,21 @@ Also see [architecture.md](architecture.md) and [backends.md](backends.md).
 - [x] **Callsign DB capacity + country filter** — preflight reports loaded/filtered/write vs radio max; `--country` / GTK country field (aliases: usa, germany, …)
 - [x] **TYT / OpenGD77 / RadioFoundry / DM-32UV callsign DB** — shared prepare path; TyT DFU @`0x200000`; OpenFW FLASH 6-bit pack (GD77/`0x30000`, UV380/`0x50000`); DM-32UV @`0x278000` write-as-addr
 - [x] **radioid.net fetch + XDG cache** — `~/.local/share/codeplug-studio/users.json`; CLI `--fetch` / `--fetch-only`; GTK cache/download/browse; libcurl with curl/wget fallback
+- [x] **Talkgroup import** — BrandMeister JSON + CSV → group contacts; CLI `import-tg`; GTK Contacts “Import talkgroups”
+- [x] **copy-contacts** — copy contacts between same-family dumps (`copy-contacts -i SRC -o DST`)
+- [x] **Radioddity GD-77 callsign DB** — HID banks 3/4, `ID-V001` header, max 10920 entries
 
 ## Next (in order)
 
-1. Talkgroup / repeater import (BrandMeister / RadioID / CSV → contacts)
-2. Codeplug merge / copy between dumps (same-family first)
+1. APRS / roaming polish on AnyTone optional settings
+2. nicFW depth (more settings pages parity with stock CPS)
+3. Broader offline dump tooling (scan-list / RX-group copy)
 
 ## Radio roadmap notes
 
 - QDMR has **no JSON schemas**; layouts are C++ `*_codeplug.cc`. Editcp has reusable `codeplugs.json` for TYT.
 - New backends: pure C under `backends/<id>/`, register in `cps_backends.c` — do **not** link Qt/libqdmr.
-- AnyTone supports **selective I/O** (`read_parts` / `write_parts`, `CPS_IO_*`) so digital contacts can be skipped.
+- AnyTone, TYT, and OpenGD77 support **selective I/O** (`write_parts`, `CPS_IO_*`) so digital contacts can be skipped on restore (`--no-contacts`).
 - TYT/Retevis uses STM32 **DFU** (`0483:df11`); put radio in program/DFU mode before Read/Write.
 - Radioddity uses USB **HID** (`15a2:0073`); stock CPS cable, no DFU. OpenGD77 / RadioFoundry share serial `1fc9:0094`; probe splits on USB product string.
 - RadioFoundry uses the open-firmware CPS image (qdmr UV380); Read/Write prefer cps-fast when the radio supports it.

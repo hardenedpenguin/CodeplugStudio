@@ -258,6 +258,51 @@ static int tyt_write_all(struct cps_session *s, cps_progress_fn cb, void *ud)
 	return restore_segments(priv->dfu, &priv->image, cb, ud);
 }
 
+static int tyt_preserve_contacts_from_radio(struct tyt_priv *priv)
+{
+	uint32_t addr, read_addr;
+	size_t nbytes, read_len, skip;
+	uint8_t *buf, *dst;
+
+	if (!priv || !priv->dfu || !priv->image.have)
+		return -1;
+	addr = tyt_addr_contacts(&priv->image);
+	nbytes = (size_t)tyt_num_contacts(&priv->image) * TYT_CONTACT_SIZE;
+	read_addr = addr - (addr % TYT_BLOCK);
+	skip = (size_t)(addr - read_addr);
+	read_len = (skip + nbytes + TYT_BLOCK - 1u) / TYT_BLOCK * TYT_BLOCK;
+	buf = malloc(read_len);
+	dst = tyt_image_ptr_mut(&priv->image, addr, (uint32_t)nbytes);
+	if (!buf || !dst) {
+		free(buf);
+		return -1;
+	}
+	if (tyt_mem_read(priv->dfu, read_addr, buf, read_len) != 0) {
+		free(buf);
+		return -1;
+	}
+	memcpy(dst, buf + skip, nbytes);
+	free(buf);
+	return 0;
+}
+
+static int tyt_write_parts(struct cps_session *s, uint32_t io_mask, cps_progress_fn cb,
+			   void *ud)
+{
+	struct tyt_priv *priv = tyt_priv(s);
+
+	if (!priv || !priv->dfu || !priv->image.have)
+		return -1;
+	if (!(io_mask & CPS_IO_CONTACTS)) {
+		fprintf(stderr, "tyt: preserving radio contact DB (--no-contacts)\n");
+		if (tyt_preserve_contacts_from_radio(priv) != 0) {
+			fprintf(stderr, "tyt: failed to read contacts from radio\n");
+			return -1;
+		}
+	}
+	return tyt_write_all(s, cb, ud);
+}
+
 static int tyt_write_allowed(struct cps_session *s, char *err, size_t err_sz)
 {
 	struct tyt_priv *priv = tyt_priv(s);
@@ -483,6 +528,7 @@ const struct cps_backend cps_backend_tyt = {
 	.identify = tyt_identify_session,
 	.read_all = tyt_read_all,
 	.write_all = tyt_write_all,
+	.write_parts = tyt_write_parts,
 	.import_file = tyt_import_file,
 	.export_file = tyt_export_file,
 	.write_allowed = tyt_write_allowed,

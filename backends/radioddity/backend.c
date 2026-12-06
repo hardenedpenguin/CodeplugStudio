@@ -1,7 +1,9 @@
 #define _DEFAULT_SOURCE
 
 #include "cps_backend.h"
+#include "callsigndb.h"
 #include "codeplug.h"
+#include "cps_userdb.h"
 #include "hid.h"
 #include "image.h"
 #include "protocol.h"
@@ -399,12 +401,85 @@ static int rd_put_rx_group(struct cps_session *s, const struct cps_rx_group *in)
 	return priv ? rd_cp_put_rx_group(&priv->image, in) : -1;
 }
 
+static int rd_write_callsign_db(struct cps_session *s, const char *users_json_path,
+				const struct cps_callsign_db_opts *opts,
+				cps_progress_fn cb, void *ud)
+{
+	struct rd_priv *priv = rd_priv(s);
+	struct cps_userdb db;
+	struct rd_csdb csdb;
+	struct cps_callsign_db_opts o = { 0 };
+	size_t maxn, off, chunk;
+	int rc = -1;
+
+	if (!s || !priv || !users_json_path || !users_json_path[0])
+		return -1;
+	if (opts)
+		o = *opts;
+
+	if (!priv->dev.hid) {
+		if (rd_connect(s, NULL) != 0)
+			return -1;
+	}
+	if (!priv->dev.in_program && rd_enter_program(&priv->dev) != 0)
+		return -1;
+
+	maxn = rd_callsigndb_max_entries();
+	cps_userdb_init(&db);
+	if (cps_userdb_load_json(&db, users_json_path) != 0) {
+		fprintf(stderr, "radioddity: failed to load user DB '%s'\n",
+			users_json_path);
+		return -1;
+	}
+	if (cps_userdb_prepare_write(&db, o.country, o.limit, o.near_id, maxn,
+				     "GD-77", NULL) != 0) {
+		cps_userdb_free(&db);
+		return -1;
+	}
+
+	if (cb)
+		cb(0, 1, "encode", ud);
+	if (rd_callsigndb_encode(&csdb, db.users, db.count) != 0) {
+		fprintf(stderr, "radioddity: callsign DB encode failed\n");
+		cps_userdb_free(&db);
+		return -1;
+	}
+	cps_userdb_free(&db);
+
+	/* Bank 3: 0x0000–0xFFFF; bank 4: remainder at 0x0000 within bank. */
+	for (off = 0; off < csdb.size; ) {
+		enum rd_bank bank =
+			(off < 0x10000u) ? RD_BANK_CS_LOWER : RD_BANK_CS_UPPER;
+		uint32_t addr = (uint32_t)(off & 0xffffu);
+		size_t remaining = csdb.size - off;
+		size_t bank_left = 0x10000u - (size_t)addr;
+
+		chunk = remaining < bank_left ? remaining : bank_left;
+		if (rd_write_bank(&priv->dev, bank, addr, csdb.data + off,
+				  (int)chunk) != 0) {
+			fprintf(stderr,
+				"radioddity: callsign write failed bank %d @ 0x%04x\n",
+				(int)bank, addr);
+			goto out;
+		}
+		off += chunk;
+		if (cb)
+			cb((unsigned long)off, (unsigned long)csdb.size, "write",
+			   ud);
+	}
+	(void)rd_leave_program(&priv->dev, 1);
+	rc = 0;
+out:
+	rd_callsigndb_free(&csdb);
+	return rc;
+}
+
 const struct cps_backend cps_backend_radioddity = {
 	.id = "radioddity",
 	.display_name = "Radioddity GD-77 / RD-5R",
 	.capabilities = CPS_CAP_CHANNELS_ANALOG | CPS_CAP_CHANNELS_DMR |
 			CPS_CAP_CONTACTS | CPS_CAP_ZONES | CPS_CAP_SCAN_LISTS |
-			CPS_CAP_RX_GROUPS,
+			CPS_CAP_RX_GROUPS | CPS_CAP_CALLSIGN_DB,
 	.probe = rd_probe,
 	.open = rd_open,
 	.close = rd_close,
@@ -427,4 +502,5 @@ const struct cps_backend cps_backend_radioddity = {
 	.put_scan_list = rd_put_scan_list,
 	.list_rx_groups = rd_list_rx_groups,
 	.put_rx_group = rd_put_rx_group,
+	.write_callsign_db = rd_write_callsign_db,
 };
